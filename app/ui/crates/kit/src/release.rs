@@ -17,11 +17,14 @@ struct Status {
     created_at: Option<String>,
 }
 
+/// What the running step of .github/workflows/desktop.yml is doing.
 fn step_label(step: Option<&str>) -> &'static str {
     match step {
         Some("Install Trunk and the Tauri CLI") => "Installing build tools",
-        Some("Set version") => "Preparing",
-        Some(s) if s.contains("tauri-action") => "Building and publishing",
+        Some("Build the screens") => "Building the screens",
+        Some("Build the Windows app") => "Building the Windows app",
+        Some("Package and publish") => "Packaging and publishing",
+        Some(s) if s.starts_with("Post ") || s == "Complete job" => "Finishing",
         _ => "Preparing",
     }
 }
