@@ -122,15 +122,16 @@ struct PickRow {
     id: String,
     code: String,
     name: String,
-    #[serde(default, alias = "default_sp", deserialize_with = "lenient::opt_decimal")]
-    final_catalogue_sp: Option<Decimal>,
+    /// A hamper's hamper_sp, or a product's default_sp.
+    #[serde(default, alias = "hamper_sp", alias = "default_sp", deserialize_with = "lenient::opt_decimal")]
+    price: Option<Decimal>,
     image_url: Option<String>,
 }
 
 /// Hampers and active products for the slide picker.
 pub async fn load_picker() -> Result<PickerData, ApiError> {
     let (h, p) = (
-        Q::from("hamper_summary").select("id,code,name,final_catalogue_sp,image_url").order("code"),
+        Q::from("hamper_summary").select("id,code,name,hamper_sp,image_url").order("code"),
         Q::from("products")
             .select("id,code,name,default_sp,image_url")
             .eq("is_active", "true")
@@ -144,7 +145,7 @@ pub async fn load_picker() -> Result<PickerData, ApiError> {
             id: r.id,
             code: r.code,
             name: r.name,
-            price: r.final_catalogue_sp,
+            price: r.price,
             image_url: r.image_url,
         }
     };
@@ -321,7 +322,7 @@ struct CatRow {
 async fn load_deck_data(items: &[DeckItem]) -> Result<(Vec<HamperInfo>, Vec<ProductInfo>, Option<Photo>), ApiError> {
     let hamper_ids: Vec<&str> = items.iter().filter(|i| i.kind == ItemKind::Hamper).map(|i| i.id.as_str()).collect();
     let product_ids: Vec<&str> = items.iter().filter(|i| i.kind == ItemKind::Product).map(|i| i.id.as_str()).collect();
-    let hq = Q::from("hamper_summary").select("id,code,name,final_catalogue_sp,image_url").in_list("id", &hamper_ids);
+    let hq = Q::from("hamper_summary").select("id,code,name,hamper_sp,image_url").in_list("id", &hamper_ids);
     let lq = Q::from("hamper_items")
         .select("hamper_id,product_id,product_name,category_name,products(image_url)")
         .in_list("hamper_id", &hamper_ids)
@@ -349,7 +350,7 @@ async fn load_deck_data(items: &[DeckItem]) -> Result<(Vec<HamperInfo>, Vec<Prod
             id: h.id.clone(),
             code: h.code.clone(),
             name: h.name.clone(),
-            price: h.final_catalogue_sp.map(f),
+            price: h.price.map(f),
             image_url: h.image_url.clone(),
             items: lines
                 .iter()

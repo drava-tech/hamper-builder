@@ -12,7 +12,7 @@ use lattice_core::money::amount_in_words;
 use lattice_core::mrp::{mrp_limit, round_sp};
 use lattice_core::numbers::round2;
 use lattice_core::pricing::{
-    HamperLineInput, HamperOpts, QuoteLineInput, QuoteOpts, margin_pct_of, price_hamper, price_quote, sp_at_margin,
+    HamperLineInput, QuoteLineInput, QuoteOpts, margin_pct_of, price_hamper, price_quote, sp_at_margin,
 };
 use lattice_core::product_code::{format_product_code, parse_product_code};
 use lattice_core::{Decimal, colors};
@@ -99,21 +99,13 @@ fn rust_port_matches_the_typescript() {
                 counts_as_item: l["countsAsItem"].as_bool().unwrap_or(true),
             })
             .collect();
-        let o = &c["opts"];
-        let opts = HamperOpts {
-            discount_pct: d(&o["discountPct"]),
-            target_sp: od(&o["targetSp"]),
-            final_catalogue_sp: od(&o["finalCatalogueSp"]),
-        };
-        let p = price_hamper(&lines, &opts);
+        // Discount, target and catalogue prices were dropped from hampers, so
+        // only the totals still match the old app; the rest is tested in pricing.rs.
+        let p = price_hamper(&lines);
         let out = &c["out"];
         r.exact("hamper.total_cp", i, od(&out["totalCp"]), Some(p.total_cp));
         r.exact("hamper.base_sp", i, od(&out["baseSp"]), Some(p.base_sp));
         r.exact("hamper.items", i, od(&out["numberOfItems"]), Some(p.number_of_items));
-        r.exact("hamper.after_discount", i, od(&out["spAfterDiscount"]), Some(p.sp_after_discount));
-        r.exact("hamper.variance", i, od(&out["variance"]), p.variance);
-        r.exact("hamper.gross_profit", i, od(&out["grossProfit"]), p.gross_profit);
-        r.exact("hamper.final_margin", i, od(&out["finalMargin"]), p.final_margin);
     }
 
     for (i, c) in f["quote"].as_array().unwrap().iter().enumerate() {

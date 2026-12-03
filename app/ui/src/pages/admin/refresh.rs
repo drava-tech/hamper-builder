@@ -1,6 +1,7 @@
 //! Refresh hamper prices (port of `admin/refresh-prices/*`): saved hampers
 //! keep their own copy of each product's cost and price; this pulls those
-//! copies up to date. Final catalogue prices and quotations are untouched.
+//! copies up to date, and with them each Hamper SP (the products' SPs added
+//! up, rounded up to the next ₹50). Quotations are untouched.
 
 use crate::components::PageHeader;
 use crate::db::{self, me};
@@ -77,7 +78,7 @@ pub fn RefreshPrices() -> impl IntoView {
     view! {
         <PageHeader title="Refresh hamper prices" subtitle="Re-reads saved hampers against the current Product Master">""</PageHeader>
         <p class="card mb-4 p-4 text-sm text-(--color-muted)">
-            "Saved hampers keep their own copy of each product’s cost and price, so changing the Product Master never moves them on its own. This is where you pull those copies up to date. Final catalogue prices are left exactly as approved, and quotations are not touched at all."
+            "Saved hampers keep their own copy of each product’s cost and price, so changing the Product Master never moves them on its own. This is where you pull those copies up to date. Each hamper’s Hamper SP follows its new product prices. Quotations are not touched at all."
         </p>
         {move || applied.get().map(|n| view! {
             <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">{format!("Updated {n} hamper line(s).")}</p>

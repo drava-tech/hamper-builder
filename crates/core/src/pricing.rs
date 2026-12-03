@@ -31,28 +31,35 @@ impl HamperLineInput {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-pub struct HamperOpts {
-    pub discount_pct: Decimal,
-    pub target_sp: Option<Decimal>,
-    pub final_catalogue_sp: Option<Decimal>,
-}
+/// Hamper SPs are rounded up to the next multiple of this.
+pub const HAMPER_SP_STEP: f64 = 50.0;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct HamperPricing {
+    /// Every line's cost × quantity, added up.
     pub total_cp: Decimal,
+    /// Every line's SP × quantity, added up ("Total SP").
     pub base_sp: Decimal,
     pub number_of_items: Decimal,
-    pub sp_after_discount: Decimal,
-    /// None until a Target SP is set.
-    pub variance: Option<Decimal>,
-    /// None until a Final Catalogue SP is approved.
-    pub gross_profit: Option<Decimal>,
+    /// The price the hamper sells at, and the one quotes use: Total SP
+    /// rounded up to the next ₹50.
+    pub hamper_sp: Decimal,
+    /// Hamper SP − Total SP: what the rounding added.
+    pub variance: Decimal,
+    /// Total SP − Total cost, from the products' own prices (rounding not counted).
+    pub gross_profit: Decimal,
+    /// Gross profit ÷ Total SP; None while Total SP is 0.
     pub final_margin: Option<Decimal>,
 }
 
-pub fn price_hamper(lines: &[HamperLineInput], opts: &HamperOpts) -> HamperPricing {
-    let discount = f(opts.discount_pct);
+/// Total SP rounded up to the next ₹50. Rounded to paise first, so a float
+/// sum like 850.0000000001 stays 850, as the SQL view's exact numerics do.
+pub fn hamper_sp_of(base_sp: f64) -> f64 {
+    let base = js::round2(base_sp);
+    if !base.is_finite() || base <= 0.0 { 0.0 } else { (base / HAMPER_SP_STEP).ceil() * HAMPER_SP_STEP }
+}
+
+pub fn price_hamper(lines: &[HamperLineInput]) -> HamperPricing {
     let (mut total_cp, mut base_sp, mut items) = (0.0, 0.0, 0.0);
     for line in lines {
         let qty = f(line.qty);
@@ -63,23 +70,16 @@ pub fn price_hamper(lines: &[HamperLineInput], opts: &HamperOpts) -> HamperPrici
             items += qty;
         }
     }
-    let after_discount = base_sp * (1.0 - discount);
-    // Gross profit is measured against the *approved* catalogue price, never
-    // the computed one; refreshing prices preserves that override on purpose.
-    let final_sp = opts.final_catalogue_sp.map(f);
-    let gross_profit = final_sp.map(|sp| sp - total_cp);
-    let final_margin = match (gross_profit, final_sp) {
-        (Some(gp), Some(sp)) if sp != 0.0 => Some(gp / sp),
-        _ => None,
-    };
+    let hamper_sp = hamper_sp_of(base_sp);
+    let gross_profit = base_sp - total_cp;
     HamperPricing {
         total_cp: dec(total_cp),
         base_sp: dec(base_sp),
         number_of_items: dec(items),
-        sp_after_discount: dec(after_discount),
-        variance: opts.target_sp.map(|t| dec(after_discount - f(t))),
-        gross_profit: gross_profit.map(dec),
-        final_margin: final_margin.map(dec),
+        hamper_sp: dec(hamper_sp),
+        variance: dec(hamper_sp - base_sp),
+        gross_profit: dec(gross_profit),
+        final_margin: (base_sp != 0.0).then(|| dec(gross_profit / base_sp)),
     }
 }
 
@@ -214,7 +214,8 @@ mod tests {
     //   Dry Fruits   2 x 250 CP / 400 SP     CP 500    SP  800   counts
     //   Chocolate    3 x 120 CP / 200 SP     CP 360    SP  600   counts
     //   Inside Box   1 x  90 CP / 150 SP     CP  90    SP  150   does NOT count
-    //   discount 10% -> 1395; target 1300 -> +95; final 1500 -> GP 550, 36.67%
+    //   Total SP 1550 -> Hamper SP 1550 (already a multiple of 50), variance 0
+    //   GP 1550 - 950 = 600, margin 600 / 1550 = 38.71%
     fn lines() -> Vec<HamperLineInput> {
         vec![
             HamperLineInput::new(dec!(2), dec!(250), dec!(400)),
@@ -225,41 +226,42 @@ mod tests {
 
     #[test]
     fn hamper_totals_sum_the_line_snapshots() {
-        let p = price_hamper(&lines(), &HamperOpts::default());
+        let p = price_hamper(&lines());
         assert_eq!(p.total_cp, dec!(950));
         assert_eq!(p.base_sp, dec!(1550));
     }
 
     #[test]
     fn number_of_items_skips_non_counting_categories() {
-        assert_eq!(price_hamper(&lines(), &HamperOpts::default()).number_of_items, dec!(5));
+        assert_eq!(price_hamper(&lines()).number_of_items, dec!(5));
         let one = [HamperLineInput::new(dec!(4), dec!(1), dec!(2))];
-        assert_eq!(price_hamper(&one, &HamperOpts::default()).number_of_items, dec!(4));
+        assert_eq!(price_hamper(&one).number_of_items, dec!(4));
     }
 
     #[test]
-    fn discount_variance_profit_and_margin() {
-        let opts =
-            HamperOpts { discount_pct: dec!(0.1), target_sp: Some(dec!(1300)), final_catalogue_sp: Some(dec!(1500)) };
-        let p = price_hamper(&lines(), &opts);
-        assert_eq!(round2(p.sp_after_discount), dec!(1395));
-        assert_eq!(p.variance.map(round2), Some(dec!(95)));
-        assert_eq!(p.gross_profit.map(round2), Some(dec!(550)));
-        assert_eq!(p.final_margin.map(|m| round2(m * dec!(100))), Some(dec!(36.67)));
+    fn profit_and_margin_come_from_the_products_own_prices() {
+        let p = price_hamper(&lines());
+        assert_eq!((p.hamper_sp, p.variance), (dec!(1550), dec!(0)));
+        assert_eq!(p.gross_profit, dec!(600));
+        assert_eq!(p.final_margin.map(|m| round2(m * dec!(100))), Some(dec!(38.71)));
     }
 
     #[test]
-    fn profit_and_margin_stay_none_until_a_final_price() {
-        let p = price_hamper(&lines(), &HamperOpts { discount_pct: dec!(0.1), ..Default::default() });
-        assert_eq!((p.gross_profit, p.final_margin, p.variance), (None, None, None));
-        let zero = HamperOpts { final_catalogue_sp: Some(dec!(0)), ..Default::default() };
-        assert_eq!(price_hamper(&lines(), &zero).final_margin, None);
+    fn hamper_sp_rounds_up_to_the_next_50() {
+        let one = |sp| price_hamper(&[HamperLineInput::new(dec!(1), dec!(400), sp)]);
+        let p = one(dec!(832));
+        assert_eq!((p.hamper_sp, p.variance), (dec!(850), dec!(18)));
+        // Rounding is not profit: gross profit stays SP − cost.
+        assert_eq!(p.gross_profit, dec!(432));
+        assert_eq!(one(dec!(850.01)).hamper_sp, dec!(900));
+        assert_eq!(one(dec!(800)).hamper_sp, dec!(800));
+        assert_eq!(hamper_sp_of(0.1 + 0.2 + 849.7), 850.0);
     }
 
     #[test]
-    fn gross_profit_uses_the_approved_price() {
-        let opts = HamperOpts { discount_pct: dec!(0.5), final_catalogue_sp: Some(dec!(1200)), ..Default::default() };
-        assert_eq!(price_hamper(&lines(), &opts).gross_profit, Some(dec!(250)));
+    fn an_empty_hamper_has_no_margin() {
+        let p = price_hamper(&[]);
+        assert_eq!((p.hamper_sp, p.variance, p.gross_profit, p.final_margin), (dec!(0), dec!(0), dec!(0), None));
     }
 
     #[test]

@@ -82,8 +82,7 @@ pub fn Hampers() -> impl IntoView {
                     .filter(|h| collection.is_empty() || h.collection.as_deref() == Some(collection.as_str()))
                     .filter(|h| items.is_none_or(|n| h.number_of_items >= n))
                     .filter(|h| cmin.is_none_or(|n| h.total_cp >= n) && cmax.is_none_or(|n| h.total_cp <= n))
-                    .filter(|h| pmin.is_none_or(|n| h.final_catalogue_sp.is_some_and(|p| p >= n)))
-                    .filter(|h| pmax.is_none_or(|n| h.final_catalogue_sp.is_some_and(|p| p <= n)))
+                    .filter(|h| pmin.is_none_or(|n| h.hamper_sp >= n) && pmax.is_none_or(|n| h.hamper_sp <= n))
                     .cloned()
                     .collect::<Vec<_>>()
             })
@@ -131,7 +130,7 @@ pub fn Hampers() -> impl IntoView {
                         <th class="th">"Status"</th>
                         <th class="th num">"Items"</th>
                         <th class="th num">"Cost"</th>
-                        <th class="th num">"Catalogue price"</th>
+                        <th class="th num">"Hamper SP"</th>
                         <th class="th num">"Profit"</th>
                         <th class="th num">"Margin"</th>
                     </tr>
@@ -152,7 +151,7 @@ pub fn Hampers() -> impl IntoView {
                             <div class="flex items-center gap-1">{field("cost_min", "Minimum cost", "input input-num")}<span class="text-(--color-muted)">"–"</span>{field("cost_max", "Maximum cost", "input input-num")}</div>
                         </th>
                         <th class="th pb-2">
-                            <div class="flex items-center gap-1">{field("price_min", "Minimum catalogue price", "input input-num")}<span class="text-(--color-muted)">"–"</span>{field("price_max", "Maximum catalogue price", "input input-num")}</div>
+                            <div class="flex items-center gap-1">{field("price_min", "Minimum hamper SP", "input input-num")}<span class="text-(--color-muted)">"–"</span>{field("price_max", "Maximum hamper SP", "input input-num")}</div>
                         </th>
                         <th class="th pb-2" colspan="2">
                             <div class="flex items-center justify-end gap-2">
@@ -206,12 +205,7 @@ fn Row(h: HamperSummary, n: usize, sel: Selection) -> impl IntoView {
             <td class="td"><span class="badge">{h.status.clone()}</span></td>
             <td class="td num">{h.number_of_items.normalize().to_string()}</td>
             <td class="td num">{format_money(Some(h.total_cp))}</td>
-            <td class="td num">
-                {match h.final_catalogue_sp {
-                    None => view! { <span class="text-(--color-muted)">"not priced"</span> }.into_any(),
-                    Some(p) => format_money(Some(p)).into_any(),
-                }}
-            </td>
+            <td class="td num">{format_money(Some(h.hamper_sp))}</td>
             <td class=format!("td num {}", tone(h.gross_profit))>{h.gross_profit.map_or_else(|| "—".into(), |g| format_money(Some(g)))}</td>
             <td class=format!("td num {}", tone(h.final_margin))>{h.final_margin.map_or_else(|| "—".into(), |m| format_pct(Some(m), 1))}</td>
         </tr>
@@ -291,25 +285,18 @@ fn HamperPageView(page: HamperPage, manage: bool) -> impl IntoView {
         ("No. of items", round2(h.number_of_items).normalize().to_string()),
     ];
     let edit = format!("{}/edit", hamper_href(&h.code));
-    let money = |v: Option<Decimal>| v.map_or_else(|| "—".into(), |v| format_money(Some(v)));
     let good_bad = |v: Option<Decimal>| match v {
         None => "text-(--color-ink)",
         Some(v) if v < Decimal::ZERO => "text-red-700",
         Some(_) => "text-emerald-700",
     };
+    // Hamper SP is Total SP rounded up to the next ₹50; profit and margin come
+    // from the products' own cost and SP, so the rounding isn't counted.
     let boxes = [
         ("Total cost", format_money(Some(h.total_cp)), "text-(--color-ink)"),
-        ("Base SP", format_money(Some(h.base_sp)), "text-(--color-ink)"),
-        ("Discount", format!("{}%", round2(h.discount_pct * Decimal::from(100)).normalize()), "text-(--color-ink)"),
-        ("SP after discount", format_money(Some(h.sp_after_discount)), "text-(--color-ink)"),
-        ("Target SP", money(h.target_sp), "text-(--color-ink)"),
-        ("Variance", money(h.variance), good_bad(h.variance)),
-        ("Final catalogue SP", money(h.final_catalogue_sp), "text-(--color-brand-dark)"),
-        (
-            "Final margin",
-            h.final_margin.map_or_else(|| "—".into(), |m| format_pct(Some(m), 1)),
-            good_bad(h.final_margin),
-        ),
+        ("Total SP", format_money(Some(h.base_sp)), "text-(--color-ink)"),
+        ("Hamper SP", format_money(Some(h.hamper_sp)), "text-(--color-brand-dark)"),
+        ("Variance", h.variance.map_or_else(|| "—".into(), |v| format_money(Some(v))), "text-(--color-ink)"),
     ];
     let count = page.items.len();
     view! {
@@ -383,9 +370,11 @@ fn HamperPageView(page: HamperPage, manage: bool) -> impl IntoView {
                         </div>
                     }).collect_view()}
                 </div>
-                {h.gross_profit.map(|g| view! {
-                    <p class="mt-3 text-sm text-(--color-muted)">"Gross profit "<span class=format!("font-mono font-semibold {}", good_bad(Some(g)))>{format_money(Some(g))}</span></p>
-                })}
+                <p class="mt-3 text-sm text-(--color-muted)">
+                    "Gross profit "<span class=format!("font-mono font-semibold {}", good_bad(h.gross_profit))>{h.gross_profit.map_or_else(|| "—".into(), |g| format_money(Some(g)))}</span>
+                    " · Margin "<span class=format!("font-mono font-semibold {}", good_bad(h.final_margin))>{h.final_margin.map_or_else(|| "—".into(), |m| format_pct(Some(m), 1))}</span>
+                    <span class="ml-2 text-xs">"Hamper SP is the Total SP rounded up to the next ₹50, and is the price quotes use. Variance is what the rounding added."</span>
+                </p>
             </div>
         </div>
     }

@@ -12,7 +12,7 @@ use lattice_core::images::thumb_url;
 use lattice_core::js::{self, dec, f};
 use lattice_core::money::{format_money, format_pct};
 use lattice_core::numbers::parse_num;
-use lattice_core::pricing::{HamperLineInput, HamperOpts, HamperPricing, margin_pct_of, price_hamper, sp_at_margin};
+use lattice_core::pricing::{HamperLineInput, HamperPricing, margin_pct_of, price_hamper, sp_at_margin};
 use lattice_core::records::{HamperItem, HamperSummary};
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -21,10 +21,6 @@ use leptos_router::hooks::{use_navigate, use_params_map, use_query_map};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::atomic::{AtomicU32, Ordering};
-
-fn optional(v: &str) -> Option<f64> {
-    (!v.is_empty()).then(|| js::num_str(v))
-}
 
 static NEXT_KEY: AtomicU32 = AtomicU32::new(1);
 
@@ -125,37 +121,23 @@ fn product_label(name: &str, code: &str) -> String {
     if code.is_empty() { name.to_string() } else { format!("{name} — {code}") }
 }
 
-/// Hamper details as typed; discount is a whole percent.
+/// Hamper details as typed. The price isn't typed: it's the products' SPs
+/// added up and rounded up to the next ₹50 (`price_hamper`).
 #[derive(Clone, Copy)]
 struct Fields {
     name: RwSignal<String>,
     collection: RwSignal<String>,
     status: RwSignal<String>,
     notes: RwSignal<String>,
-    target_sp: RwSignal<String>,
-    discount: RwSignal<String>,
-    final_sp: RwSignal<String>,
 }
 
 impl Fields {
     fn new(h: Option<&HamperSummary>) -> Self {
-        let opt = |v: Option<Decimal>| v.map(dstr).unwrap_or_default();
         Self {
             name: RwSignal::new(h.map(|h| h.name.clone()).unwrap_or_default()),
             collection: RwSignal::new(h.and_then(|h| h.collection.clone()).unwrap_or_default()),
             status: RwSignal::new(h.map_or_else(|| "Draft".into(), |h| h.status.clone())),
             notes: RwSignal::new(h.and_then(|h| h.notes.clone()).unwrap_or_default()),
-            target_sp: RwSignal::new(opt(h.and_then(|h| h.target_sp))),
-            discount: RwSignal::new(h.map_or_else(|| "0".into(), |h| pct_str(h.discount_pct))),
-            final_sp: RwSignal::new(opt(h.and_then(|h| h.final_catalogue_sp))),
-        }
-    }
-
-    fn opts(&self) -> HamperOpts {
-        HamperOpts {
-            discount_pct: dec(js::num_str(&self.discount.get()) / 100.0),
-            target_sp: optional(&self.target_sp.get()).map(dec),
-            final_catalogue_sp: optional(&self.final_sp.get()).map(dec),
         }
     }
 }
@@ -258,7 +240,7 @@ fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
                 })
                 .collect()
         });
-        price_hamper(&inputs, &fields.opts())
+        price_hamper(&inputs)
     });
     let products = Memo::new(move |_| catalog.data.get().unwrap_or_default());
     let all_labels =
@@ -276,15 +258,11 @@ fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
             (fields.name.get_untracked().trim().to_string(), fields.status.get_untracked().trim().to_string());
         let ls = lines.get_untracked();
         let kept: Vec<&Line> = ls.iter().filter(|l| !l.product_name.trim().is_empty()).collect();
-        let final_sp = optional(&fields.final_sp.get_untracked());
         let status = if status.is_empty() { "Draft".to_string() } else { status };
         let problem = if name.is_empty() {
             Some("Hamper name is required".to_string())
         } else if kept.is_empty() {
             Some("Add at least one product to the hamper".to_string())
-        } else if status != "Draft" && final_sp.is_none() {
-            // Only once it leaves Draft: a hamper still being costed has no price yet.
-            Some(format!("A Final Catalogue SP is required before a hamper can be marked {status}."))
         } else {
             None
         };
@@ -292,15 +270,20 @@ fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
             return error.set(Some(p));
         }
         let text = |s: String| Some(s.trim().to_string()).filter(|s| !s.is_empty());
+        // No longer used or shown, but save_hamper overwrites every column, so
+        // a saved hamper sends its old values back rather than wiping them.
+        let kept_old = |pick: fn(&HamperSummary) -> Option<Decimal>| {
+            saved.with_value(|h| h.as_ref().and_then(pick)).map(|d| n(f(d)))
+        };
         let payload = json!({
             "id": saved.with_value(|h| h.as_ref().map(|h| h.id.clone())),
             "name": name,
             "collection": text(fields.collection.get_untracked()),
             "status": status,
-            "target_sp": optional(&fields.target_sp.get_untracked()).map(n),
+            "target_sp": kept_old(|h| h.target_sp),
             "notes": text(fields.notes.get_untracked()),
-            "discount_pct": n(js::num_str(&fields.discount.get_untracked()) / 100.0),
-            "final_catalogue_sp": final_sp.map(n),
+            "discount_pct": kept_old(|h| Some(h.discount_pct)).unwrap_or_else(|| n(0.0)),
+            "final_catalogue_sp": kept_old(|h| h.final_catalogue_sp),
             "lines": kept.iter().map(|l| json!({
                 "product_id": l.product_id,
                 "product_code": text(l.product_code.clone()),
@@ -452,7 +435,7 @@ fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
                 </div>
             </section>
 
-            <PricingStrip fields=fields totals=totals disabled=disabled />
+            <PricingStrip totals=totals />
 
             <section class="card overflow-hidden">
                 <div class="flex items-center justify-between border-b border-(--color-line) px-4 py-2.5">
@@ -552,49 +535,29 @@ fn Cell(
     }
 }
 
-#[component]
-fn NumField(
-    id: &'static str,
-    label: &'static str,
-    value: RwSignal<String>,
-    disabled: bool,
-    #[prop(optional)] hint: &'static str,
-) -> impl IntoView {
-    view! {
-        <div class="w-30">
-            <label class="label" for=id title=hint>{label}</label>
-            <input id=id inputmode="decimal" class="input input-num mt-1" disabled=disabled prop:value=value on:input=move |e| value.set(event_target_value(&e)) />
-        </div>
-    }
-}
-
 /// One strip between the details and the products, so the numbers that move
 /// while you edit lines stay on screen.
 #[component]
-fn PricingStrip(fields: Fields, totals: Memo<HamperPricing>, disabled: bool) -> impl IntoView {
-    let t = move |pick: fn(&HamperPricing) -> Option<Decimal>| Signal::derive(move || totals.with(pick));
-    let money = move |pick: fn(&HamperPricing) -> Option<Decimal>| {
-        Signal::derive(move || totals.with(pick).map_or_else(|| "—".into(), |v| format_money(Some(v))))
-    };
+fn PricingStrip(totals: Memo<HamperPricing>) -> impl IntoView {
+    let money =
+        move |pick: fn(&HamperPricing) -> Decimal| Signal::derive(move || format_money(Some(totals.with(pick))));
     view! {
         <section class="card p-4">
             <div class="flex flex-wrap items-end gap-x-6 gap-y-3">
-                <Cell label="Total cost" value=money(|t| Some(t.total_cp)) />
-                <Cell label="Base SP" value=money(|t| Some(t.base_sp)) />
-                <NumField id="discount" label="Discount %" value=fields.discount disabled=disabled />
-                <NumField id="targetSp" label="Target SP" value=fields.target_sp disabled=disabled />
-                <Cell label="SP after discount" value=money(|t| Some(t.sp_after_discount)) />
-                <Cell label="Variance" value=money(|t| t.variance) tone=Signal::derive(move || tone(t(|t| t.variance).get())) />
-                <NumField id="finalSp" label="Final catalogue SP" value=fields.final_sp disabled=disabled hint="Never overwritten by a price refresh" />
+                <Cell label="Total cost" value=money(|t| t.total_cp) />
+                <Cell label="Total SP" value=money(|t| t.base_sp) />
+                <Cell label="Hamper SP" value=money(|t| t.hamper_sp) tone=Signal::derive(|| "text-(--color-brand-dark)") strong=true />
+                <Cell label="Variance" value=money(|t| t.variance) />
                 <Cell label="Items" value=Signal::derive(move || js_str(js::round2(f(totals.with(|t| t.number_of_items))))) />
-                <Cell label="Gross profit" value=money(|t| t.gross_profit) tone=Signal::derive(move || tone(t(|t| t.gross_profit).get())) />
+                <Cell label="Gross profit" value=money(|t| t.gross_profit) tone=Signal::derive(move || tone(Some(totals.with(|t| t.gross_profit)))) />
                 <Cell
-                    label="Final margin"
+                    label="Margin"
                     value=Signal::derive(move || totals.with(|t| t.final_margin).map_or_else(|| "—".into(), |m| format_pct(Some(m), 1)))
-                    tone=Signal::derive(move || tone(t(|t| t.final_margin).get()))
+                    tone=Signal::derive(move || tone(totals.with(|t| t.final_margin)))
                     strong=true
                 />
             </div>
+            <p class="mt-3 text-xs text-(--color-muted)">"Hamper SP is the Total SP rounded up to the next ₹50, and is the price quotes use. Variance is what the rounding added."</p>
         </section>
     }
 }

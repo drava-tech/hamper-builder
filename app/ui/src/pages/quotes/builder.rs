@@ -34,8 +34,9 @@ pub struct HamperOption {
     pub id: String,
     pub code: String,
     pub name: String,
-    #[serde(deserialize_with = "lenient::opt_decimal")]
-    pub final_catalogue_sp: Option<Decimal>,
+    /// Total SP rounded up to the next ₹50: the price a hamper is quoted at.
+    #[serde(deserialize_with = "lenient::decimal")]
+    pub hamper_sp: Decimal,
     pub items: Vec<ContentItem>,
 }
 
@@ -61,7 +62,7 @@ pub struct QuoteOptions {
 /// hampers; fetch per picked hamper if it ever gets heavy.
 async fn load_quote_options() -> Result<QuoteOptions, ApiError> {
     let (h, i, p, c) = (
-        Q::from("hamper_summary").select("id,code,name,final_catalogue_sp").order("code"),
+        Q::from("hamper_summary").select("id,code,name,hamper_sp").order("code"),
         Q::from("hamper_items").select("id,hamper_id,product_name,category_name,qty").order("line_no"),
         // Products can go on a quote on their own, for clients who want one item.
         Q::from("products").select("id,code,name,default_sp").eq("is_active", "true").null("deleted_at").order("code"),
@@ -146,7 +147,7 @@ impl Line {
             hamper_code: h.code.clone(),
             hamper_name: h.name.clone(),
             qty: "1".into(),
-            catalogue_price: dstr(h.final_catalogue_sp.unwrap_or_default()),
+            catalogue_price: dstr(h.hamper_sp),
             discount_pct: "0".into(),
             detail_mode: s.default_detail_mode.clone(),
             packaging_treatment: s.default_packaging_treatment.clone(),
