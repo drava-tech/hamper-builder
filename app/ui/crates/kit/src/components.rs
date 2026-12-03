@@ -75,21 +75,20 @@ fn role_label(role: UserRole) -> &'static str {
     }
 }
 
-/// The sage top bar: logo, sections (Settings for admins), who is signed in, sign out.
+/// The sage top bar: logo, sections, who is signed in, sign out.
 #[component]
 pub fn Nav(profile: Profile) -> impl IntoView {
     let auth = expect_context::<Auth>();
-    let mut links = vec![
+    let links = vec![
         ("/dashboard", "Dashboard"),
         ("/hampers", "Hampers"),
         ("/presentations", "Presentations"),
         ("/quotes", "Quotes"),
         ("/clients", "Clients"),
         ("/products", "Products"),
+        // Everyone: non-admins see only its Tools tab.
+        ("/settings", "Settings"),
     ];
-    if profile.role.is_admin() {
-        links.push(("/settings", "Settings"));
-    }
     let name = profile.full_name.clone().filter(|n| !n.is_empty()).unwrap_or_else(|| "Account".into());
     let title = name.clone();
     let sign_out = move |_| {

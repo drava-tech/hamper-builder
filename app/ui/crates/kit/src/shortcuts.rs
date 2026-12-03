@@ -12,6 +12,7 @@
 use crate::kit::on_window;
 use crate::leave::{LeaveTo, may_leave};
 use crate::undo;
+use crate::window_mode::WindowMode;
 use lattice_core::keybindings::{self as kb, ACTIONS, Bindings};
 use leptos::ev;
 use leptos::prelude::*;
@@ -70,6 +71,7 @@ fn found(selector: &str) -> Option<web_sys::Element> {
 pub fn Shortcuts() -> impl IntoView {
     let bindings = expect_context::<KeyBindings>().0;
     let navigate = StoredValue::new_local(use_navigate());
+    let window_mode = expect_context::<WindowMode>();
 
     let go = move |to: LeaveTo| {
         if !may_leave(&to) {
@@ -100,6 +102,7 @@ pub fn Shortcuts() -> impl IntoView {
         "redo" => {
             undo::redo();
         }
+        "fullscreen" => window_mode.toggle(),
         "back" => go(LeaveTo::Back),
         "forward" => go(LeaveTo::Forward),
         "search" => {

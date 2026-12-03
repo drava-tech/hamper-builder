@@ -39,6 +39,13 @@ fn runs(v: &Value) -> Vec<Value> {
     v.get("workflow_runs").and_then(Value::as_array).cloned().unwrap_or_default()
 }
 
+/// desktop.yml's run-name for a run with publish off: it builds, releases nothing.
+const BUILD_ONLY: &str = "Desktop app (build only)";
+
+fn is_release(run: &Value) -> bool {
+    text(run, "display_title") != BUILD_ONLY
+}
+
 fn text<'a>(v: &'a Value, key: &str) -> &'a str {
     v.get(key).and_then(Value::as_str).unwrap_or_default()
 }
@@ -51,9 +58,10 @@ pub async fn start(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     // Skip the build when main hasn't moved since the last successful release.
     let (head, last) = (
         github(Method::Get, "/commits/main", &token, None).await?,
-        github(Method::Get, "/actions/workflows/desktop.yml/runs?status=success&per_page=1", &token, None).await?,
+        github(Method::Get, "/actions/workflows/desktop.yml/runs?status=success&per_page=20", &token, None).await?,
     );
-    if head.0 == 200 && last.0 == 200 && runs(&last.1).first().is_some_and(|r| text(r, "head_sha") == text(&head.1, "sha")) {
+    let last_release = runs(&last.1).into_iter().find(is_release);
+    if head.0 == 200 && last.0 == 200 && last_release.is_some_and(|r| text(&r, "head_sha") == text(&head.1, "sha")) {
         return error(409, "Nothing new to package: the app already has the latest changes.");
     }
     let (status, body) =
@@ -64,18 +72,47 @@ pub async fn start(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     Response::from_json(&json!({ "ok": true }))
 }
 
-/// Progress of the latest release. GitHub gives no percentage, so it is
-/// estimated from elapsed time against the last successful run's duration,
-/// and held at 99% until GitHub reports the run finished.
+/// One step of a run's job, as GitHub reports it.
+struct Step {
+    name: String,
+    status: String,
+    started: f64,
+    finished: f64,
+}
+
+async fn steps(token: &str, run_id: i64) -> Result<Vec<Step>> {
+    let (_, jobs) = github(Method::Get, &format!("/actions/runs/{run_id}/jobs"), token, None).await?;
+    let ms = |v: &Value, k: &str| js_sys::Date::parse(text(v, k));
+    Ok(jobs
+        .pointer("/jobs/0/steps")
+        .and_then(Value::as_array)
+        .map(|list| {
+            list.iter()
+                .map(|s| Step {
+                    name: text(s, "name").to_string(),
+                    status: text(s, "status").to_string(),
+                    started: ms(s, "started_at"),
+                    finished: ms(s, "completed_at"),
+                })
+                .collect()
+        })
+        .unwrap_or_default())
+}
+
+/// Progress of the latest release, from the steps GitHub reports finished.
+/// GitHub doesn't say how far into a step a run is, so each step counts for
+/// as long as it took in the last successful run: finished steps add their
+/// share, and the running one adds its time so far, up to 95% of its share,
+/// so the bar never runs ahead of the step actually running.
 pub async fn status(req: Request, ctx: RouteContext<()>) -> Result<Response> {
     let idle = || Response::from_json(&json!({ "state": "idle", "percent": 0 }));
     let token = match guard(&req, &ctx).await? {
         Ok(t) => t,
         Err(resp) => return Ok(resp),
     };
-    let (code, body) = github(Method::Get, "/actions/workflows/desktop.yml/runs?per_page=10", &token, None).await?;
-    let list = runs(&body);
-    let Some(run) = list.first().filter(|_| code == 200) else { return idle() };
+    let (code, body) = github(Method::Get, "/actions/workflows/desktop.yml/runs?per_page=20", &token, None).await?;
+    let all = runs(&body);
+    let Some(run) = all.iter().find(|r| is_release(r)).filter(|_| code == 200) else { return idle() };
     let (url, created_at) = (text(run, "html_url"), text(run, "created_at"));
     if text(run, "status") == "completed" {
         let ok = text(run, "conclusion") == "success";
@@ -85,20 +122,36 @@ pub async fn status(req: Request, ctx: RouteContext<()>) -> Result<Response> {
             "url": url, "created_at": created_at,
         }));
     }
-    let ms = |v: &Value, k: &str| js_sys::Date::parse(text(v, k));
-    let expected = list
+    let id = |r: &Value| r.get("id").and_then(Value::as_i64).unwrap_or_default();
+    let now = steps(&token, id(run)).await?;
+    let step = now.iter().find(|s| s.status == "in_progress").map(|s| s.name.clone());
+    if text(run, "status") == "queued" || now.is_empty() {
+        return Response::from_json(&json!({
+            "state": "running", "percent": 0, "step": step, "url": url, "created_at": created_at,
+        }));
+    }
+
+    // Seconds each step took last time (a build-only run times the same steps).
+    let last = all.iter().find(|r| id(r) != id(run) && text(r, "conclusion") == "success");
+    let before = match last {
+        Some(r) => steps(&token, id(r)).await?,
+        None => Vec::new(),
+    };
+    let took = |name: &str| {
+        before
+            .iter()
+            .find(|s| s.name == name && s.finished > s.started)
+            .map_or(20.0, |s| ((s.finished - s.started) / 1000.0).max(1.0))
+    };
+    // The steps to come: last run's list, else this run's.
+    let plan: Vec<&str> = if before.is_empty() { now.iter() } else { before.iter() }.map(|s| s.name.as_str()).collect();
+    let total: f64 = plan.iter().map(|n| took(n)).sum();
+    let done: f64 = plan.iter().filter(|n| now.iter().any(|s| s.name == **n && s.status == "completed")).map(|n| took(n)).sum();
+    let running = now
         .iter()
-        .find(|r| text(r, "status") == "completed" && text(r, "conclusion") == "success")
-        .map_or(10.0 * 60_000.0, |r| ms(r, "updated_at") - ms(r, "run_started_at"));
-    let elapsed = js_sys::Date::now() - ms(run, "run_started_at");
-    let percent = if text(run, "status") == "queued" { 0.0 } else { (elapsed / expected * 100.0).round().clamp(1.0, 99.0) };
-    let id = run.get("id").and_then(Value::as_i64).unwrap_or_default();
-    let (_, jobs) = github(Method::Get, &format!("/actions/runs/{id}/jobs"), &token, None).await?;
-    let step = jobs
-        .pointer("/jobs/0/steps")
-        .and_then(Value::as_array)
-        .and_then(|steps| steps.iter().find(|s| text(s, "status") == "in_progress"))
-        .map(|s| text(s, "name").to_string());
+        .find(|s| s.status == "in_progress")
+        .map_or(0.0, |s| ((js_sys::Date::now() - s.started) / 1000.0).clamp(0.0, took(&s.name) * 0.95));
+    let percent = ((done + running) / total * 100.0).floor().clamp(1.0, 99.0);
     Response::from_json(&json!({
         "state": "running", "percent": percent, "step": step, "url": url, "created_at": created_at,
     }))

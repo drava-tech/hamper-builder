@@ -15,6 +15,9 @@
 #   with Contents: Read and write. The built-in GITHUB_TOKEN can only write to
 #   this repo.
 name: Desktop app
+# Build-only runs get their own name, so the Worker (Settings → Tools) can tell
+# them from releases: they don't show as one, or count as "already packaged".
+run-name: ${{ inputs.publish == false && 'Desktop app (build only)' || 'Desktop app' }}
 
 on:
   workflow_dispatch:
@@ -103,16 +106,30 @@ jobs:
       # it there), not Cargo.toml: a new number there would make every crate
       # recompile. LATTICE_VERSION is for the native app's network user agent.
       - name: Set version
+        id: version
         shell: bash
         run: |
           base=$(sed -nE '0,/^version = "([0-9]+\.[0-9]+)\..*"/s//\1/p' Cargo.toml)
           version="$base.${{ github.run_number }}"
           python -c "import json,sys; p='app/src-tauri/tauri.conf.json'; c=json.load(open(p,encoding='utf-8')); c['version']=sys.argv[1]; json.dump(c,open(p,'w',encoding='utf-8'),indent=2,ensure_ascii=False)" "$version"
-          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "LATTICE_VERSION=$version" >> "$GITHUB_ENV"
           echo "Releasing $version"
 
-      - uses: tauri-apps/tauri-action@v0
+      # Three steps rather than one, so Settings → Tools can show real
+      # progress: GitHub reports which step is running, not how far into one.
+      # release.conf.json drops beforeBuildCommand, as the screens are built
+      # by the first step.
+      - name: Build the screens
+        working-directory: app/ui
+        run: trunk build --release
+
+      - name: Build the Windows app
+        working-directory: app/src-tauri
+        run: cargo tauri build --no-bundle --config release.conf.json
+
+      - name: Package and publish
+        uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
@@ -126,10 +143,10 @@ jobs:
           releaseCommitish: main
           projectPath: app/src-tauri
           tauriScript: cargo tauri
-          args: --bundles nsis
+          args: --bundles nsis --config release.conf.json
           # No tag: build only, nothing released (the publish input off).
-          tagName: ${{ inputs.publish && format('v{0}', env.VERSION) || '' }}
-          releaseName: Lattice Lane ${{ env.VERSION }}
+          tagName: ${{ inputs.publish && format('v{0}', steps.version.outputs.version) || '' }}
+          releaseName: Lattice Lane ${{ steps.version.outputs.version }}
           releaseBody: Installed apps offer this update on their next launch.
           releaseDraft: false
           prerelease: false

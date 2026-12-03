@@ -16,6 +16,7 @@ pub mod state;
 pub mod tauri;
 pub mod undo;
 pub mod updates;
+pub mod window_mode;
 
 use leptos::prelude::*;
 

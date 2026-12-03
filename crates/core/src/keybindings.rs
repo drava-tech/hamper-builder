@@ -20,12 +20,13 @@ const fn go(id: &'static str, label: &'static str, key: &'static str, href: &'st
     Action { id, label, group: "Go to", defaults: [key, ""], href: Some(href) }
 }
 
-pub const ACTIONS: [Action; 14] = [
+pub const ACTIONS: [Action; 15] = [
     act("undo", "Undo", "Editing", ["Ctrl+Z", ""]),
     act("redo", "Redo", "Editing", ["Ctrl+Y", "Ctrl+Shift+Z"]),
     act("back", "Previous screen", "Moving around", ["Mouse4", ""]),
     act("forward", "Next screen", "Moving around", ["Mouse5", ""]),
     act("search", "Search this list", "Moving around", ["/", ""]),
+    act("fullscreen", "Full screen or windowed", "Window", ["F11", ""]),
     go("dashboard", "Dashboard", "D", "/dashboard"),
     go("hampers", "Hampers", "H", "/hampers"),
     go("quotes", "Quotes", "Q", "/quotes"),
@@ -146,6 +147,7 @@ mod tests {
         assert_eq!(id("Ctrl+Z"), Some("undo"));
         assert_eq!(id("Ctrl+Shift+Z"), Some("redo"));
         assert_eq!(id("P"), Some("products"));
+        assert_eq!(id("F11"), Some("fullscreen"));
         assert_eq!(id("X"), None);
     }
 
