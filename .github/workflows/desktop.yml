@@ -70,6 +70,9 @@ jobs:
         with:
           owner: drava-tech
           repo: lattice-lane-releases
+          # Tag the release on that repo's own branch: this repo's commit
+          # doesn't exist there, and GitHub rejects it.
+          commitish: main
           projectPath: app/src-tauri
           tauriScript: cargo tauri
           args: --bundles nsis
