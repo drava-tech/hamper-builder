@@ -1,0 +1,21 @@
+[package]
+name = "lattice-ui-hampers"
+description = "Hampers: the list, the builder and hamper images."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+leptos.workspace = true
+lattice-core = { path = "../../../../crates/core" }
+leptos_router.workspace = true
+serde_json.workspace = true
+js-sys.workspace = true
+futures.workspace = true
+serde.workspace = true
+lattice-ui-kit = { path = "../kit" }
+lattice-ui-studio = { path = "../studio" }
+
+[lints]
+workspace = true

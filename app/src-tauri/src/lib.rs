@@ -108,7 +108,7 @@ pub fn run() {
                     let _ = w.set_zoom(zoom);
                 }
             }
-            tracing::info!("Lattice Lane {} started", env!("CARGO_PKG_VERSION"));
+            tracing::info!("Lattice Lane {} started", app.package_info().version);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

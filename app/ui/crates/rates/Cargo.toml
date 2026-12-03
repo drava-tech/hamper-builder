@@ -1,0 +1,19 @@
+[package]
+name = "lattice-ui-rates"
+description = "The rates master: material, hardware, finishing and machine rates."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+leptos.workspace = true
+lattice-core = { path = "../../../../crates/core" }
+serde_json.workspace = true
+time.workspace = true
+serde.workspace = true
+lattice-ui-kit = { path = "../kit" }
+lattice-ui-costing = { path = "../costing" }
+
+[lints]
+workspace = true

@@ -1,29 +1,23 @@
 //! Lattice Lane UI, compiled to WASM and shown in the app's webview.
 
-mod components;
-mod data;
-mod db;
-mod exit;
-mod kit;
-mod leave;
-mod list_position;
-mod pages;
-mod photos;
-mod realtime;
-mod release;
-mod shortcuts;
-mod state;
-mod studio;
-mod tauri;
-mod undo;
-mod updates;
-
-use components::{Nav, OfflineBanner};
+// The screens live in their own crates (app/ui/crates), one per area, so a
+// release only recompiles the ones that changed. Each hands over its screens
+// as ready-built views (its `views` module), which keeps their rendering code
+// out of this crate.
 use lattice_core::api::{ApiError, SessionInfo};
+use lattice_ui_admin::views as admin;
+use lattice_ui_costing::views as costing;
+use lattice_ui_hampers::views as hampers;
+use lattice_ui_home::views as home;
+use lattice_ui_kit::views as kit;
+use lattice_ui_kit::{realtime, shortcuts, state, tauri, updates};
+use lattice_ui_presentations::views as presentations;
+use lattice_ui_quotes::views as quotes;
+use lattice_ui_rates::views as rates;
+use lattice_ui_settings::views as settings;
 use leptos::prelude::*;
 use leptos_router::components::{Redirect, Route, Router, Routes};
 use leptos_router::path;
-use pages::{NotFound, admin, bin, clients, hampers, presentations, quotes, settings};
 use state::{Freshness, Phase};
 
 #[component]
@@ -45,12 +39,12 @@ fn App() -> impl IntoView {
     let _focus = window_event_listener(leptos::ev::focus, move |_| tick.update(|n| *n += 1));
 
     view! {
-        <updates::UpdatePrompt />
+        {kit::update_prompt()}
         <Router>
             {move || match auth.phase.get() {
                 Phase::Loading => view! { <div class="min-h-screen bg-black"></div> }.into_any(),
-                Phase::SignedOut => view! { <pages::login::Login /> }.into_any(),
-                Phase::Recovering => view! { <pages::reset::ResetPassword /> }.into_any(),
+                Phase::SignedOut => home::login(),
+                Phase::Recovering => home::reset_password(),
                 Phase::SignedIn(info) => view! { <Shell info /> }.into_any(),
             }}
         </Router>
@@ -64,43 +58,43 @@ fn Shell(info: SessionInfo) -> impl IntoView {
     shortcuts::KeyBindings::provide();
     realtime::start(profile.id.clone());
     view! {
-        <shortcuts::Shortcuts />
-        <Nav profile=profile />
-        <OfflineBanner />
+        {kit::shortcuts()}
+        {kit::nav(profile)}
+        {kit::offline_banner()}
         <main id="top" class="mx-auto w-full max-w-350 flex-1 px-4 py-6">
-            <Routes fallback=|| view! { <NotFound /> }>
-                <Route path=path!("/") view=pages::landing::Landing />
-                <Route path=path!("/dashboard") view=move || view! { <pages::dashboard::Dashboard profile=dash.clone() /> } />
-                <Route path=path!("/hampers") view=hampers::Hampers />
-                <Route path=path!("/hampers/new") view=hampers::NewHamper />
-                <Route path=path!("/hampers/:code/edit") view=hampers::EditHamper />
-                <Route path=path!("/hampers/:code/image") view=hampers::HamperImage />
-                <Route path=path!("/hampers/:code") view=hampers::HamperView />
-                <Route path=path!("/quotes") view=quotes::Quotes />
-                <Route path=path!("/quotes/new") view=quotes::NewQuote />
-                <Route path=path!("/quotes/:doc/print") view=quotes::PrintQuote />
-                <Route path=path!("/quotes/:doc") view=quotes::QuotePage />
-                <Route path=path!("/clients") view=clients::Clients />
-                <Route path=path!("/products") view=pages::products::Products />
-                <Route path=path!("/products/new") view=pages::calculator::NewProduct />
-                <Route path=path!("/products/history") view=pages::history::ProductHistoryPage />
-                <Route path=path!("/products/*code") view=pages::product::ProductView />
+            <Routes fallback=kit::not_found>
+                <Route path=path!("/") view=home::landing />
+                <Route path=path!("/dashboard") view=move || home::dashboard(dash.clone()) />
+                <Route path=path!("/hampers") view=hampers::hampers />
+                <Route path=path!("/hampers/new") view=hampers::new_hamper />
+                <Route path=path!("/hampers/:code/edit") view=hampers::edit_hamper />
+                <Route path=path!("/hampers/:code/image") view=hampers::hamper_image />
+                <Route path=path!("/hampers/:code") view=hampers::hamper_view />
+                <Route path=path!("/quotes") view=quotes::quotes />
+                <Route path=path!("/quotes/new") view=quotes::new_quote />
+                <Route path=path!("/quotes/:doc/print") view=quotes::print_quote />
+                <Route path=path!("/quotes/:doc") view=quotes::quote_page />
+                <Route path=path!("/clients") view=quotes::clients />
+                <Route path=path!("/products") view=costing::products />
+                <Route path=path!("/products/new") view=costing::new_product />
+                <Route path=path!("/products/history") view=costing::product_history />
+                <Route path=path!("/products/*code") view=costing::product_view />
                 <Route path=path!("/cost-calculator") view=|| view! { <Redirect path="/products/new" /> } />
-                <Route path=path!("/cost-calculator/master") view=|| view! { <pages::rates::RatesMaster /> } />
-                <Route path=path!("/cost-calculator/master/excel/:mode") view=admin::RateSheetPage />
-                <Route path=path!("/cost-calculator/history/*code") view=pages::history::CostingHistory />
-                <Route path=path!("/cost-calculator/*code") view=pages::calculator::ProductCostingPage />
-                <Route path=path!("/presentations") view=presentations::Presentations />
-                <Route path=path!("/presentations/new") view=presentations::NewPresentation />
-                <Route path=path!("/presentations/:id/print") view=presentations::PrintDeck />
-                <Route path=path!("/presentations/:id/slides/:slide") view=presentations::SlideEditor />
-                <Route path=path!("/presentations/:id") view=presentations::DeckOverview />
-                <Route path=path!("/settings") view=settings::SettingsPage />
-                <Route path=path!("/admin/import") view=admin::ImportWorkbook />
-                <Route path=path!("/admin/refresh-prices") view=admin::RefreshPrices />
-                <Route path=path!("/admin/products/export") view=admin::ProductsExport />
-                <Route path=path!("/admin/products/:mode") view=admin::ProductSheetPage />
-                <Route path=path!("/bin") view=bin::Bin />
+                <Route path=path!("/cost-calculator/master") view=rates::rates_master />
+                <Route path=path!("/cost-calculator/master/excel/:mode") view=admin::rate_sheet />
+                <Route path=path!("/cost-calculator/history/*code") view=costing::costing_history />
+                <Route path=path!("/cost-calculator/*code") view=costing::product_costing />
+                <Route path=path!("/presentations") view=presentations::presentations />
+                <Route path=path!("/presentations/new") view=presentations::new_presentation />
+                <Route path=path!("/presentations/:id/print") view=presentations::print_deck />
+                <Route path=path!("/presentations/:id/slides/:slide") view=presentations::slide_editor />
+                <Route path=path!("/presentations/:id") view=presentations::deck_overview />
+                <Route path=path!("/settings") view=settings::settings />
+                <Route path=path!("/admin/import") view=admin::import_workbook />
+                <Route path=path!("/admin/refresh-prices") view=admin::refresh_prices />
+                <Route path=path!("/admin/products/export") view=admin::products_export />
+                <Route path=path!("/admin/products/:mode") view=admin::product_sheet />
+                <Route path=path!("/bin") view=home::bin />
             </Routes>
         </main>
     }

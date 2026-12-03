@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "app/src-tauri", "app/ui"]
+# app/ui/crates holds the screens, one crate per area, so a release only
+# recompiles the screens that changed.
+members = ["crates/core", "app/src-tauri", "app/ui", "app/ui/crates/*"]
 # Cloudflare-only (wasm32, built by worker-build); has its own lockfile.
 exclude = ["worker"]
 
@@ -16,6 +18,24 @@ rust_decimal_macros = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["float_roundtrip"] }
 time = { version = "0.3", features = ["parsing", "formatting", "macros", "serde"] }
+
+# The UI crates (app/ui and app/ui/crates/*) share these.
+leptos = { version = "0.8", features = ["csr"] }
+leptos_router = "0.8"
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+serde-wasm-bindgen = "0.6"
+js-sys = "0.3"
+futures = "0.3"
+web-sys = { version = "0.3", features = [
+  "Blob", "BlobPropertyBag", "CanvasRenderingContext2d", "DataTransfer", "DomRect", "DragEvent", "Element",
+  "File", "FileList", "HtmlCanvasElement", "HtmlDetailsElement", "HtmlDialogElement", "HtmlImageElement",
+  "HtmlInputElement", "HtmlSelectElement", "ImageBitmap", "ImageData", "KeyboardEvent", "MouseEvent", "Node",
+  "PointerEvent", "Storage", "Url", "Window", "CanvasGradient", "TextMetrics", "Document", "HtmlTextAreaElement",
+  "FontFaceSet", "Crypto", "WheelEvent", "ResizeObserver", "ResizeObserverEntry", "HtmlDivElement", "HtmlElement",
+  "HtmlLinkElement", "CssStyleDeclaration", "EventTarget", "FilePropertyBag", "DomRectReadOnly", "Event", "Navigator",
+  "WebSocket", "MessageEvent", "AddEventListenerOptions",
+] }
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

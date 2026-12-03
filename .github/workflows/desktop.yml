@@ -32,7 +32,31 @@ jobs:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
+      # Full history, so the next step can date each file by its last commit.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # Cargo recompiles a crate when its files look newer than its cached
+      # build, and a fresh checkout stamps every file with "now". Setting each
+      # file back to its last commit's time lets it reuse the screens
+      # (app/ui/crates/*) that didn't change.
+      - name: Restore file times
+        shell: python
+        run: |
+          import os, subprocess
+          log = subprocess.run(
+              ["git", "-c", "core.quotepath=off", "log", "--format=%x00%ct", "--name-only", "--no-renames"],
+              capture_output=True, text=True, encoding="utf-8", check=True,
+          ).stdout
+          seen, stamp = set(), 0
+          for line in log.splitlines():
+              if line.startswith("\0"):
+                  stamp = int(line[1:])
+              elif line and line not in seen:
+                  seen.add(line)
+                  if os.path.isfile(line):
+                      os.utime(line, (stamp, stamp))
 
       - uses: dtolnay/rust-toolchain@stable
         with:
@@ -45,6 +69,20 @@ jobs:
           workspaces: ". -> target"
           cache-on-failure: true
 
+      # The app's own crates, saved after every release. rust-cache above only
+      # saves when Cargo.lock changes, and leaves these out. With the file times
+      # restored, cargo then recompiles only the screens that changed, plus
+      # app/ui itself (small) and the native app (always, as it embeds them).
+      - uses: actions/cache@v4
+        with:
+          path: |
+            target/wasm32-unknown-unknown/release/deps/*lattice_*
+            target/wasm32-unknown-unknown/release/.fingerprint/lattice-*
+            target/release/deps/*lattice_core*
+            target/release/.fingerprint/lattice-core-*
+          key: desktop-crates-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: desktop-crates-${{ hashFiles('Cargo.lock') }}-
+
       # Prebuilt binaries (seconds) instead of compiling both from source
       # (~10 min). Exact versions so every release builds with the same tools;
       # bump them here on purpose. The action is pinned to the v2.90.10 commit.
@@ -55,14 +93,18 @@ jobs:
 
       # Version = major.minor from Cargo.toml + this run's number, so every
       # release is newer than the last without committing a bump. Change
-      # major.minor in Cargo.toml by hand for a big release.
+      # major.minor in Cargo.toml by hand for a big release. It goes in
+      # tauri.conf.json (the installer, the updater and the app's Settings read
+      # it there), not Cargo.toml: a new number there would make every crate
+      # recompile. LATTICE_VERSION is for the native app's network user agent.
       - name: Set version
         shell: bash
         run: |
           base=$(sed -nE '0,/^version = "([0-9]+\.[0-9]+)\..*"/s//\1/p' Cargo.toml)
           version="$base.${{ github.run_number }}"
-          sed -i -E "0,/^version = \".*\"/s//version = \"$version\"/" Cargo.toml
+          python -c "import json,sys; p='app/src-tauri/tauri.conf.json'; c=json.load(open(p,encoding='utf-8')); c['version']=sys.argv[1]; json.dump(c,open(p,'w',encoding='utf-8'),indent=2,ensure_ascii=False)" "$version"
           echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "LATTICE_VERSION=$version" >> "$GITHUB_ENV"
           echo "Releasing $version"
 
       - uses: tauri-apps/tauri-action@v0
