@@ -8,8 +8,23 @@ cd web
 pnpm install
 pnpm dev                                  # http://localhost:3015
 pnpm typecheck && pnpm test
-pnpm cf:build && pnpm cf:deploy           # live at hamper-builder.latticelane.workers.dev
+pnpm cf:build && pnpm cf:deploy           # manual deploy, only if Workers Builds is down
 ```
+
+**Deploys go through Cloudflare's GitHub connection (Workers Builds).** Every push to `main` that changes
+`web/` is built and deployed to `hamper-builder.latticelane.workers.dev`. The settings are under
+Workers & Pages → hamper-builder → Settings → Build:
+
+| Setting | Value |
+| --- | --- |
+| Git repository | `drava-tech/hamper-builder` |
+| Production branch | `main` |
+| Root directory | `web` |
+| Build command | `pnpm run build` |
+| Deploy command | `npx wrangler deploy` |
+| Build watch paths | include `web/*` |
+
+GitHub Actions (`.github/workflows/web.yml`) only runs the checks.
 
 - **Migrations** live in `../supabase/migrations`, the only copy, shared with the desktop app.
   The steps below refer to them as `supabase/migrations/...`.
