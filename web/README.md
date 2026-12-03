@@ -8,23 +8,13 @@ cd web
 pnpm install
 pnpm dev                                  # http://localhost:3015
 pnpm typecheck && pnpm test
-pnpm cf:build && pnpm cf:deploy           # manual deploy, only if Workers Builds is down
+pnpm cf:build && pnpm cf:deploy           # manual deploy, only if GitHub Actions is down
 ```
 
-**Deploys go through Cloudflare's GitHub connection (Workers Builds).** Every push to `main` that changes
-`web/` is built and deployed to `hamper-builder.latticelane.workers.dev`. The settings are under
-Workers & Pages → hamper-builder → Settings → Build:
-
-| Setting | Value |
-| --- | --- |
-| Git repository | `drava-tech/hamper-builder` |
-| Production branch | `main` |
-| Root directory | `web` |
-| Build command | `pnpm run build` |
-| Deploy command | `npx wrangler deploy` |
-| Build watch paths | include `web/*` |
-
-GitHub Actions (`.github/workflows/web.yml`) only runs the checks.
+**Deploys run from GitHub Actions.** Every push to `main` that changes `web/` is checked, built and
+deployed to `hamper-builder.latticelane.workers.dev` by `.github/workflows/web.yml`. It uses the
+`CLOUDFLARE_API_TOKEN` repo secret (a token with Workers and R2 access). To redeploy without a code
+change, run the Website workflow by hand from the Actions tab.
 
 - **Migrations** live in `../supabase/migrations`, the only copy, shared with the desktop app.
   The steps below refer to them as `supabase/migrations/...`.
@@ -79,7 +69,7 @@ Two env files:
 | `.env` | no | Local overrides and tooling secrets (Cloudflare, R2, Supabase tokens) |
 
 A local `cf:build` copies every value in `.env` into the Worker bundle, so don't
-deploy from your machine: push to `main` and let Workers Builds deploy, since it
+deploy from your machine: push to `main` and let GitHub Actions deploy, since it
 never sees `.env`.
 
 **4. Create the first account.** Open <http://localhost:3015>, choose *Create an
