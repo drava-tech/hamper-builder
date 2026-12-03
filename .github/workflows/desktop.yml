@@ -1,14 +1,19 @@
-# Builds the Windows app from main and publishes it as the latest GitHub
-# release, with the latest.json the updater reads. Installed apps see it on
-# their next launch (or Settings → Tools → Check for updates) and offer
-# "Update now".
+# Builds the Windows app from main and publishes it as the latest release of
+# the public drava-tech/lattice-lane-releases repo, with the latest.json the
+# updater reads. This repo is private, so its own releases can't be downloaded
+# without signing in to GitHub; the public one holds installers only, no code.
+# Installed apps see it on their next launch (or Settings → Tools → Check for
+# updates) and offer "Update now".
 #
 # Started by Settings → Tools → "Update the app" (through the Worker's
 # /release, which holds GITHUB_TOKEN), or by hand from the Actions tab.
 #
-# Needs one repo secret: TAURI_SIGNING_PRIVATE_KEY, the updater signing key.
-# Its public half is in app/src-tauri/tauri.conf.json; without it, installed
-# apps refuse the update.
+# Needs two repo secrets:
+# - TAURI_SIGNING_PRIVATE_KEY, the updater signing key. Its public half is in
+#   app/src-tauri/tauri.conf.json; without it, installed apps refuse the update.
+# - RELEASES_TOKEN, a fine-grained token for drava-tech/lattice-lane-releases
+#   with Contents: Read and write. The built-in GITHUB_TOKEN can only write to
+#   this repo.
 name: Desktop app
 
 on:
@@ -20,7 +25,7 @@ concurrency:
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   release:
@@ -59,10 +64,12 @@ jobs:
 
       - uses: tauri-apps/tauri-action@v0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.RELEASES_TOKEN }}
           TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
           TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ""
         with:
+          owner: drava-tech
+          repo: lattice-lane-releases
           projectPath: app/src-tauri
           tauriScript: cargo tauri
           args: --bundles nsis
