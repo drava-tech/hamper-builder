@@ -149,7 +149,7 @@ fn RecentHampers(rows: Vec<HamperSummary>) -> impl IntoView {
                                     </td>
                                     <td class="td">{h.name}</td>
                                     <td class="td num">{format_money(Some(h.total_cp))}</td>
-                                    <td class="td num">{format_money(h.final_catalogue_sp)}</td>
+                                    <td class="td num">{format_money(Some(h.hamper_sp))}</td>
                                 </tr>
                             }).collect_view()}
                         </tbody>

@@ -9,13 +9,16 @@ use lattice_core::Decimal;
 use lattice_core::api::ApiError;
 use lattice_core::bin_expiry::calculate_expiry;
 use lattice_core::images::{thumb_path, thumb_url, view_path};
+use lattice_core::js::{dec, f};
 use lattice_core::lenient;
+use lattice_core::pricing::hamper_sp_of;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
 use leptos_router::hooks::use_query_map;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashMap;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
 
@@ -67,10 +70,16 @@ struct HamperRow {
     name: String,
     collection: Option<String>,
     status: String,
-    #[serde(default, deserialize_with = "lenient::opt_decimal")]
-    final_catalogue_sp: Option<Decimal>,
     image_url: Option<String>,
     deleted_at: String,
+}
+
+/// hamper_summary leaves deleted hampers out, so their price comes from here.
+#[derive(Deserialize)]
+struct TotalsRow {
+    hamper_id: String,
+    #[serde(default, deserialize_with = "lenient::decimal")]
+    base_sp: Decimal,
 }
 
 #[derive(Deserialize)]
@@ -121,7 +130,7 @@ fn days_left(deleted_ms: i64) -> i64 {
 async fn load_bin() -> Result<Vec<BinItem>, ApiError> {
     let (h, p, i) = (
         Q::from("hampers")
-            .select("id,code,name,collection,status,final_catalogue_sp,image_url,deleted_at")
+            .select("id,code,name,collection,status,image_url,deleted_at")
             .not_null("deleted_at")
             .order_desc("deleted_at"),
         Q::from("products")
@@ -135,9 +144,18 @@ async fn load_bin() -> Result<Vec<BinItem>, ApiError> {
     );
     let (hampers, products, images) = join!(h.rows::<HamperRow>(), p.rows::<ProductRow>(), i.rows::<ImageRow>());
     let mut items: Vec<BinItem> = Vec::new();
-    for h in hampers? {
+    let hampers = hampers?;
+    let ids: Vec<&str> = hampers.iter().map(|h| h.id.as_str()).collect();
+    // Only the subtitle uses it, so a failed lookup shows "—" rather than an error.
+    let base_sp: HashMap<String, Decimal> = if ids.is_empty() {
+        HashMap::new()
+    } else {
+        let q = Q::from("hamper_totals").select("hamper_id,base_sp").in_list("hamper_id", &ids);
+        q.rows::<TotalsRow>().await.unwrap_or_default().into_iter().map(|t| (t.hamper_id, t.base_sp)).collect()
+    };
+    for h in hampers {
         let collection = h.collection.filter(|c| !c.is_empty()).map(|c| format!("{c} • ")).unwrap_or_default();
-        let sp = h.final_catalogue_sp.map_or_else(|| "—".to_string(), dstr);
+        let sp = base_sp.get(&h.id).map_or_else(|| "—".to_string(), |b| dstr(dec(hamper_sp_of(f(*b)))));
         items.push(BinItem {
             subtitle: format!("{collection}{} • SP: ₹{sp}", h.status),
             deleted_ms: ms_of(&h.deleted_at),

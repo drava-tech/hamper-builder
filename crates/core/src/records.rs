@@ -213,6 +213,10 @@ pub struct HamperSummary {
     pub line_count: i64,
     pub image_url: Option<String>,
     pub deleted_at: Option<String>,
+    /// Total SP rounded up to the next ₹50: the price the hamper sells at,
+    /// and the one quotes use. Variance, gross profit and margin follow it.
+    #[serde(deserialize_with = "lenient::decimal")]
+    pub hamper_sp: Decimal,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
