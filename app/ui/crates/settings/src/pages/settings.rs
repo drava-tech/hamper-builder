@@ -1,5 +1,7 @@
-//! Settings (port of `(app)/settings/*`), admin only. The tab lives in the
-//! URL (`?tab=users`), so it survives a refresh and can be linked to.
+//! Settings (port of `(app)/settings/*`). Admins see every tab; everyone else
+//! sees only Tools, without the admin-only rows (publishing the app, price
+//! refresh, the workbook import). The tab lives in the URL (`?tab=users`), so
+//! it survives a refresh and can be linked to.
 
 use crate::components::PageHeader;
 use crate::data::{categories_query, use_settings};
@@ -81,22 +83,19 @@ impl Status {
 
 #[component]
 pub fn SettingsPage() -> impl IntoView {
-    if !me().role.is_admin() {
-        return view! {
-            <PageHeader title="Settings">""</PageHeader>
-            <div class="card p-6 text-sm text-(--color-muted)">"Only an admin can change settings."</div>
-        }
-        .into_any();
-    }
+    let admin = me().role.is_admin();
+    let tabs: Vec<&'static (&'static str, &'static str, &'static str)> =
+        TABS.iter().filter(|(k, _, _)| admin || *k == "tools").collect();
+    let first = tabs.first().map_or("tools", |t| t.0);
     let query = use_query_map();
     let tab = Memo::new(move |_| {
         let t = query.with(|q| q.get("tab")).unwrap_or_default();
-        TABS.iter().find(|(k, _, _)| *k == t).unwrap_or(&TABS[0]).0
+        TABS.iter().find(|(k, _, _)| *k == t && (admin || *k == "tools")).map_or(first, |t| t.0)
     });
     view! {
         <PageHeader title="Settings">""</PageHeader>
         <nav aria-label="Settings sections" class="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
-            {TABS.iter().enumerate().map(|(i, (key, label, _))| {
+            {tabs.into_iter().enumerate().map(|(i, (key, label, _))| {
                 let href = if i == 0 { "/settings".to_string() } else { format!("/settings?tab={key}") };
                 view! {
                     <A href=href attr:aria-current=move || (tab.get() == *key).then_some("page")
@@ -111,7 +110,7 @@ pub fn SettingsPage() -> impl IntoView {
         {move || match tab.get() {
             "dropdowns" => view! { <section class="card p-4"><PickLists /></section> }.into_any(),
             "categories" => view! { <Categories /> }.into_any(),
-            "tools" => view! { <Tools /> }.into_any(),
+            "tools" => view! { <Tools admin /> }.into_any(),
             "users" => view! { <Users /> }.into_any(),
             "company" => view! { <CompanyTab /> }.into_any(),
             "keys" => view! { <crate::pages::keys::KeyBindingsTab /> }.into_any(),
@@ -762,14 +761,14 @@ fn CategoryRow(category: Option<Category>, list: RwSignal<Option<Vec<Category>>>
 // ----------------------------------------------------------------------- tools
 
 #[component]
-fn Tools() -> impl IntoView {
+fn Tools(admin: bool) -> impl IntoView {
     let tools = [
-        ("/bin", "Recycle Bin", "Restore deleted hampers, products and photos. Kept for 30 days."),
-        ("/admin/refresh-prices", "Refresh prices", "Update saved hampers with today's product prices."),
+        ("/bin", "Recycle Bin", "Restore deleted hampers, products and photos. Kept for 30 days.", false),
+        ("/admin/refresh-prices", "Refresh prices", "Update saved hampers with today's product prices.", true),
     ];
     view! {
         <section class="card divide-y divide-(--color-line)">
-            {tools.into_iter().map(|(href, title, hint)| view! {
+            {tools.into_iter().filter(move |t| admin || !t.3).map(|(href, title, hint, _)| view! {
                 <div class="flex flex-wrap items-center justify-between gap-3 p-4">
                     <div><h2 class="text-sm font-semibold">{title}</h2><p class="mt-0.5 text-xs text-(--color-muted)">{hint}</p></div>
                     <A href=href attr:class="btn-secondary">"Open"</A>
@@ -777,6 +776,7 @@ fn Tools() -> impl IntoView {
             }).collect_view()}
             <WindowMode />
             <crate::updates::UpdateRow />
+            <Show when=move || admin>
             <div class="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div>
                     <h2 class="text-sm font-semibold">"Publish the app"</h2>
@@ -791,6 +791,7 @@ fn Tools() -> impl IntoView {
                 </div>
                 <A href="/admin/import" attr:class="btn-secondary">"Open"</A>
             </div>
+            </Show>
         </section>
     }
 }
@@ -798,27 +799,17 @@ fn Tools() -> impl IntoView {
 /// Full screen or windowed, for this computer only. Applies as soon as it's picked.
 #[component]
 fn WindowMode() -> impl IntoView {
-    // None until the app says which mode it's in.
-    let fullscreen = RwSignal::new(None::<bool>);
+    // Shared with the key binding (F11 by default), so both always agree.
+    let mode = expect_context::<crate::window_mode::WindowMode>();
+    let fullscreen = mode.fullscreen;
     let status = Status::new();
-    spawn_local(async move {
-        match crate::tauri::call::<bool>("window_mode_get").await {
-            Ok(v) => fullscreen.set(Some(v)),
-            Err(e) => status.fail(e.to_string()),
-        }
-    });
     let pick = move |value: bool| {
         if fullscreen.get_untracked() == Some(value) {
             return;
         }
         status.start();
         spawn_local(async move {
-            let res = crate::tauri::invoke::<_, ()>("window_mode_set", &json!({ "fullscreen": value })).await;
-            match res {
-                Ok(()) => fullscreen.set(Some(value)),
-                // Puts the list back on the mode the window is still in.
-                Err(_) => fullscreen.notify(),
-            }
+            let res = mode.set(value).await;
             status.done(res);
         });
     };
@@ -826,7 +817,7 @@ fn WindowMode() -> impl IntoView {
         <div class="flex flex-wrap items-center justify-between gap-3 p-4">
             <div>
                 <h2 class="text-sm font-semibold">"Window"</h2>
-                <p class="mt-0.5 text-xs text-(--color-muted)">"Run the app full screen, or in a window with a title bar. Only changes this computer."</p>
+                <p class="mt-0.5 text-xs text-(--color-muted)">"Run the app full screen, or in a window with a title bar. Only changes this computer. The key in Key bindings (F11 to start with) switches between them."</p>
             </div>
             <div class="flex items-center gap-2">
                 {status.view()}

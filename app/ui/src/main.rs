@@ -10,7 +10,7 @@ use lattice_ui_costing::views as costing;
 use lattice_ui_hampers::views as hampers;
 use lattice_ui_home::views as home;
 use lattice_ui_kit::views as kit;
-use lattice_ui_kit::{realtime, shortcuts, state, tauri, updates};
+use lattice_ui_kit::{realtime, shortcuts, state, tauri, updates, window_mode};
 use lattice_ui_presentations::views as presentations;
 use lattice_ui_quotes::views as quotes;
 use lattice_ui_rates::views as rates;
@@ -25,6 +25,7 @@ fn App() -> impl IntoView {
     let auth = state::provide_app_state();
     auth.reload();
     updates::Updates::provide();
+    window_mode::WindowMode::provide();
 
     // A reset link opened the app and signed in (or failed): re-read the session.
     tauri::listen::<Result<(), ApiError>>("session-changed", move |result| {
