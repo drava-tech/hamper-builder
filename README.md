@@ -1,16 +1,17 @@
-# Lattice Lane (Rust)
+# Lattice Lane
 
-A Rust rebuild of the Lattice Lane hamper builder: costing, quotations, proformas and
-presentations. It shares the existing Supabase backend (schema, views, RPCs, RLS, Auth,
-Storage) with the Next.js app, so both can run side by side until cutover.
+The Lattice Lane hamper builder: costing, quotations, proformas and presentations. It comes in
+two versions, the desktop app (Rust/Tauri) and the website (Next.js on Cloudflare). Both use one
+Supabase backend (schema, views, RPCs, RLS, Auth, Storage) and live in this repo.
 
 | Path | What it is |
 | --- | --- |
+| `web` | The website: Next.js 16 on Cloudflare Workers, live at `hamper-builder.latticelane.workers.dev`. Setup and deploy steps are in [web/README.md](web/README.md). |
 | `crates/core` | Pure domain logic: pricing, costing, MRP caps, codes, colours, import and sheet planning, plus the UI ↔ native contract (`api.rs`). No I/O; builds for native and `wasm32`. |
 | `app/src-tauri` | The native side (Tauri 2). It handles Supabase Auth and PostgREST with the user's JWT (RLS decides every read and write), keeps the session in the OS keychain, and keeps an SQLite cache so screens open instantly. |
 | `app/ui` | The UI: Leptos compiled to WASM and shown in the webview. It runs `crates/core` directly, so live totals never wait on the network. |
-| `supabase/migrations` | `0001`–`0025` copied verbatim from the Next.js repo. New migrations are additive only. |
-| `scripts/gen-fixtures.mjs` | Runs the old app's TypeScript on generated inputs, for the parity test. |
+| `supabase/migrations` | The only copy of the migrations, shared by both apps. New migrations are additive only. |
+| `scripts/gen-fixtures.mjs` | Runs the website's TypeScript on generated inputs, for the parity test. |
 
 ## Numbers match the old app exactly
 
@@ -23,7 +24,7 @@ margin prices at ₹7,530, because `752 / 0.1` is `7520.000000000002` in binary.
 equality. If the old app's pricing ever changes, regenerate the fixtures:
 
 ```bash
-node scripts/gen-fixtures.mjs "D:/Github/lattice lane hamper builder"
+node scripts/gen-fixtures.mjs web
 ```
 
 ## Development
