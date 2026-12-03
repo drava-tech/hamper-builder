@@ -24,6 +24,10 @@ Workers & Pages → hamper-builder → Settings → Build:
 | Deploy command | `npx wrangler deploy` |
 | Build watch paths | include `web/*` |
 
+Cloudflare reaches the repo through the **Cloudflare Workers and Pages** GitHub app on the `drava-tech`
+account (github.com/settings/installations), which must have access to `hamper-builder`. If the repo
+stops appearing in Cloudflare's picker, check that app's repository access first.
+
 GitHub Actions (`.github/workflows/web.yml`) only runs the checks.
 
 - **Migrations** live in `../supabase/migrations`, the only copy, shared with the desktop app.
