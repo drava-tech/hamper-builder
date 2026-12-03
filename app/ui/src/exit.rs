@@ -1,5 +1,6 @@
-//! Escape asks to close the app. It runs full screen with no title bar, so this
-//! pop-up (shown on the landing page and the dashboard) is the way out.
+//! Escape asks to close the app. In full screen (the default; Settings → Tools
+//! can switch to windowed) there is no title bar, so this pop-up (shown on the
+//! landing page and the dashboard) is the way out.
 
 use crate::kit::on_window;
 use leptos::html;
