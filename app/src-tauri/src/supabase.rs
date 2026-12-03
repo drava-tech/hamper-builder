@@ -107,6 +107,13 @@ async fn failure(resp: Response, auth: bool) -> ApiError {
     }
 }
 
+/// The release sets LATTICE_VERSION (.github/workflows/desktop.yml), since it
+/// puts the version in tauri.conf.json rather than Cargo.toml.
+const APP_VERSION: &str = match option_env!("LATTICE_VERSION") {
+    Some(v) => v,
+    None => env!("CARGO_PKG_VERSION"),
+};
+
 impl Supabase {
     pub fn new() -> Result<Self, ApiError> {
         let (Some(url), Some(anon)) = (option_env!("LATTICE_SUPABASE_URL"), option_env!("LATTICE_SUPABASE_ANON_KEY"))
@@ -116,7 +123,7 @@ impl Supabase {
         let http = reqwest::Client::builder()
             .connect_timeout(Duration::from_secs(10))
             .timeout(Duration::from_secs(45))
-            .user_agent(concat!("lattice-lane/", env!("CARGO_PKG_VERSION")))
+            .user_agent(format!("lattice-lane/{APP_VERSION}"))
             .build()
             .map_err(|e| ApiError::Server(format!("Could not start the network client: {e}")))?;
         Ok(Self { http, url: url.trim_end_matches('/').to_string(), anon: anon.to_string() })

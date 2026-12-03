@@ -1,5 +1,6 @@
 @import "tailwindcss";
 @source "../src";
+@source "../crates";
 
 /* Fonts ship with the app (no network): Cabin for headings, Figtree for body,
    Geist Mono for codes. latin-ext carries the rupee sign. */

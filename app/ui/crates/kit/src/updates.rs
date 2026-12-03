@@ -105,12 +105,21 @@ pub fn UpdatePrompt() -> impl IntoView {
 #[component]
 pub fn UpdateRow() -> impl IntoView {
     let u = expect_context::<Updates>();
+    // Asked from the app at runtime, not compiled in: the release sets the
+    // version in tauri.conf.json, and a new number must not force the screens
+    // to recompile.
+    let version = RwSignal::new(String::new());
+    leptos::task::spawn_local(async move {
+        if let Ok(v) = tauri::call::<String>("plugin:app|version").await {
+            version.set(format!("v{v}"));
+        }
+    });
     view! {
         <div class="flex flex-wrap items-center justify-between gap-3 p-4">
             <div>
                 <h2 class="text-sm font-semibold">"App"</h2>
                 <p class="mt-0.5 text-xs text-(--color-muted)">
-                    "Lattice Lane Hamper Builder · Version "<span class="font-mono font-medium text-(--color-brand)">{concat!("v", env!("CARGO_PKG_VERSION"))}</span>
+                    "Lattice Lane Hamper Builder · Version "<span class="font-mono font-medium text-(--color-brand)">{version}</span>
                     {move || u.status.get().map(|s| view! { <span role="status" class="ml-2">{format!("· {s}")}</span> })}
                 </p>
             </div>

@@ -1,0 +1,22 @@
+[package]
+name = "lattice-ui-settings"
+description = "Settings, including key bindings."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+leptos.workspace = true
+lattice-core = { path = "../../../../crates/core" }
+leptos_router.workspace = true
+serde_json.workspace = true
+wasm-bindgen.workspace = true
+web-sys.workspace = true
+time.workspace = true
+serde.workspace = true
+lattice-ui-kit = { path = "../kit" }
+lattice-ui-rates = { path = "../rates" }
+
+[lints]
+workspace = true

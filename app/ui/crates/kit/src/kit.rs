@@ -288,6 +288,10 @@ impl Selection {
         store(self.kind).with(Vec::len)
     }
 
+    pub fn is_empty(&self) -> bool {
+        store(self.kind).with(Vec::is_empty)
+    }
+
     /// "product" for "products".
     pub fn one(&self) -> &'static str {
         self.kind.strip_suffix('s').unwrap_or(self.kind)
@@ -360,7 +364,7 @@ pub fn ListMenu(sel: Selection) -> impl IntoView {
         }
     });
     view! {
-        <Dots label="More actions" items=vec![(text, clear, Signal::derive(move || sel.len() == 0))] class="btn-secondary cursor-pointer px-3 text-base leading-5" />
+        <Dots label="More actions" items=vec![(text, clear, Signal::derive(move || sel.is_empty()))] class="btn-secondary cursor-pointer px-3 text-base leading-5" />
     }
 }
 
@@ -368,7 +372,7 @@ pub fn ListMenu(sel: Selection) -> impl IntoView {
 #[component]
 pub fn SelectionCount(sel: Selection) -> impl IntoView {
     view! {
-        <Show when=move || sel.len() != 0>
+        <Show when=move || !sel.is_empty()>
             <div class="mb-3 flex items-center gap-3 text-sm">
                 <span class="font-medium text-(--color-ink)">
                     {move || {

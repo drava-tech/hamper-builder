@@ -1,0 +1,23 @@
+[package]
+name = "lattice-ui-presentations"
+description = "Presentations: decks, slides and printing."
+edition.workspace = true
+version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+leptos.workspace = true
+lattice-core = { path = "../../../../crates/core" }
+leptos_router.workspace = true
+serde_json.workspace = true
+js-sys.workspace = true
+futures.workspace = true
+time.workspace = true
+serde.workspace = true
+lattice-ui-kit = { path = "../kit" }
+lattice-ui-studio = { path = "../studio" }
+lattice-ui-quotes = { path = "../quotes" }
+
+[lints]
+workspace = true
