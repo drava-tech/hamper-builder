@@ -1,5 +1,6 @@
 //! App updates: signed installers that .github/workflows/desktop.yml publishes
-//! to GitHub Releases. The UI asks before downloading (settings and launch).
+//! to the public drava-tech/lattice-lane-releases repo. The UI asks before
+//! downloading (settings and launch).
 
 use lattice_core::api::ApiError;
 use serde::Serialize;
