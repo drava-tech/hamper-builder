@@ -24,7 +24,7 @@ static TABS: [(&str, &str, &str); 7] = [
     ("rates", "Rates", "Material, hardware, finishing and machine rates used to cost products."),
     ("dropdowns", "Dropdowns", "The options people pick from across the app: occasions, vendors, colours, statuses."),
     ("categories", "Categories", "Product categories, and whether each counts towards a hamper's item count."),
-    ("tools", "Tools", "Recycle Bin, price refresh and app updates."),
+    ("tools", "Tools", "Recycle Bin, price refresh, window mode and app updates."),
     ("users", "Users", "Who can sign in and what they can do."),
     ("company", "Company & terms", "Your letterhead details, GST and the terms printed on quotes and invoices."),
     ("keys", "Key bindings", "Shortcuts and mouse buttons for the app, like a game's controls."),
@@ -775,6 +775,7 @@ fn Tools() -> impl IntoView {
                     <A href=href attr:class="btn-secondary">"Open"</A>
                 </div>
             }).collect_view()}
+            <WindowMode />
             <crate::updates::UpdateRow />
             <div class="flex flex-wrap items-center justify-between gap-3 p-4">
                 <div>
@@ -791,6 +792,56 @@ fn Tools() -> impl IntoView {
                 <A href="/admin/import" attr:class="btn-secondary">"Open"</A>
             </div>
         </section>
+    }
+}
+
+/// Full screen or windowed, for this computer only. Applies as soon as it's picked.
+#[component]
+fn WindowMode() -> impl IntoView {
+    // None until the app says which mode it's in.
+    let fullscreen = RwSignal::new(None::<bool>);
+    let status = Status::new();
+    spawn_local(async move {
+        match crate::tauri::call::<bool>("window_mode_get").await {
+            Ok(v) => fullscreen.set(Some(v)),
+            Err(e) => status.fail(e.to_string()),
+        }
+    });
+    let pick = move |value: bool| {
+        if fullscreen.get_untracked() == Some(value) {
+            return;
+        }
+        status.start();
+        spawn_local(async move {
+            let res = crate::tauri::invoke::<_, ()>("window_mode_set", &json!({ "fullscreen": value })).await;
+            match res {
+                Ok(()) => fullscreen.set(Some(value)),
+                // Puts the list back on the mode the window is still in.
+                Err(_) => fullscreen.notify(),
+            }
+            status.done(res);
+        });
+    };
+    view! {
+        <div class="flex flex-wrap items-center justify-between gap-3 p-4">
+            <div>
+                <h2 class="text-sm font-semibold">"Window"</h2>
+                <p class="mt-0.5 text-xs text-(--color-muted)">"Run the app full screen, or in a window with a title bar. Only changes this computer."</p>
+            </div>
+            <div class="flex items-center gap-2">
+                {status.view()}
+                <select
+                    aria-label="Window mode"
+                    class="select max-w-[160px]"
+                    disabled=move || status.busy.get() || fullscreen.get().is_none()
+                    prop:value=move || if fullscreen.get() == Some(false) { "windowed" } else { "fullscreen" }
+                    on:change=move |e| pick(event_target_value(&e) == "fullscreen")
+                >
+                    <option value="fullscreen">"Full screen"</option>
+                    <option value="windowed">"Windowed"</option>
+                </select>
+            </div>
+        </div>
     }
 }
 

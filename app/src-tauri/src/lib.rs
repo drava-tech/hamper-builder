@@ -11,6 +11,7 @@ mod session;
 mod supabase;
 #[cfg(desktop)]
 mod updates;
+mod window;
 mod worker;
 
 use commands::AppState;
@@ -44,8 +45,8 @@ fn open_urls(app: &AppHandle, urls: Vec<url::Url>) {
     }
 }
 
-/// "Exit" in the Escape pop-up: the window is full screen with no title bar,
-/// so the app closes itself.
+/// "Exit" in the Escape pop-up: in full screen there is no title bar, so the
+/// app closes itself.
 #[tauri::command]
 fn quit_app(app: tauri::AppHandle) {
     app.exit(0);
@@ -77,6 +78,7 @@ pub fn run() {
 
             let data_dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&data_dir)?;
+            window::open_main(&handle, &data_dir)?;
             let api = supabase::Supabase::new().map_err(|e| e.to_string())?;
             app.manage(AppState {
                 api,
@@ -111,6 +113,8 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             quit_app,
+            window::window_mode_get,
+            window::window_mode_set,
             commands::session_state,
             commands::sign_in,
             commands::sign_up,
