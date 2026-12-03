@@ -18,6 +18,11 @@ name: Desktop app
 
 on:
   workflow_dispatch:
+    inputs:
+      publish:
+        description: Publish the release (off builds the app without releasing it, to test the build)
+        type: boolean
+        default: true
 
 # A second click supersedes a build still in progress.
 concurrency:
@@ -75,11 +80,11 @@ jobs:
       # app/ui itself (small) and the native app (always, as it embeds them).
       - uses: actions/cache@v4
         with:
+          # Cargo keeps each crate's build in build/<crate>/ (outputs and
+          # fingerprint together). lattice-app is left out: it always rebuilds.
           path: |
-            target/wasm32-unknown-unknown/release/deps/*lattice_*
-            target/wasm32-unknown-unknown/release/.fingerprint/lattice-*
-            target/release/deps/*lattice_core*
-            target/release/.fingerprint/lattice-core-*
+            target/wasm32-unknown-unknown/release/build/lattice-*
+            target/release/build/lattice-core
           key: desktop-crates-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
           restore-keys: desktop-crates-${{ hashFiles('Cargo.lock') }}-
 
@@ -122,7 +127,8 @@ jobs:
           projectPath: app/src-tauri
           tauriScript: cargo tauri
           args: --bundles nsis
-          tagName: v${{ env.VERSION }}
+          # No tag: build only, nothing released (the publish input off).
+          tagName: ${{ inputs.publish && format('v{0}', env.VERSION) || '' }}
           releaseName: Lattice Lane ${{ env.VERSION }}
           releaseBody: Installed apps offer this update on their next launch.
           releaseDraft: false
