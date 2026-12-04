@@ -137,9 +137,10 @@ fn on_screen_spot((x, y, w, h): (i32, i32, i32, i32), screens: &[Screen]) -> Opt
     let (bw, bh) = ((BUTTONS.0 * k) as i32, (BUTTONS.1 * k) as i32);
     // Both ends of the button group, halfway down the title bar.
     let (first, last) = ((right - bw, y + bh / 2), (right - bw / 4, y + bh / 2));
-    // Each end on a screen (two side by side will do), and the top of the bar
-    // not above the screen the buttons are on.
-    if screens.iter().any(|s| s.contains(first)) && screens.iter().any(|s| s.contains(last) && y >= s.y) {
+    // Each end on a screen (two side by side will do), the top of the bar not
+    // above the screen the buttons are on, and no taller than that screen, so
+    // its bottom isn't lost behind the taskbar for good.
+    if screens.iter().any(|s| s.contains(first)) && screens.iter().any(|s| s.contains(last) && y >= s.y && h <= s.h) {
         return None;
     }
     // The nearest screen to the buttons takes them.
@@ -164,14 +165,20 @@ fn settle<R: Runtime>(w: &WebviewWindow<R>) {
     if !normal {
         return;
     }
-    let (Ok(pos), Ok(size), Ok(screens)) = (w.outer_position(), w.outer_size(), w.available_monitors()) else {
+    let (Ok(pos), Ok(size), Ok(inner), Ok(screens)) =
+        (w.outer_position(), w.outer_size(), w.inner_size(), w.available_monitors())
+    else {
         return;
     };
     let screens: Vec<Screen> = screens.iter().map(Screen::of).collect();
     let now = (pos.x, pos.y, size.width as i32, size.height as i32);
     if let Some((x, y, width, height)) = on_screen_spot(now, &screens) {
         if (width, height) != (now.2, now.3) {
-            let _ = w.set_size(PhysicalSize::new(width as u32, height as u32));
+            // The spot is for the outer frame, but set_size takes the size
+            // inside it (less the title bar and borders): take the frame off,
+            // or the window comes out taller than the screen by the title bar.
+            let (fw, fh) = (size.width.saturating_sub(inner.width), size.height.saturating_sub(inner.height));
+            let _ = w.set_size(PhysicalSize::new((width as u32).saturating_sub(fw), (height as u32).saturating_sub(fh)));
         }
         let _ = w.set_position(PhysicalPosition::new(x, y));
     }
@@ -252,6 +259,12 @@ mod tests {
     #[test]
     fn a_window_dragged_below_the_taskbar_keeps_its_title_bar() {
         assert_eq!(on_screen_spot((100, 720, 1000, 600), &[LAPTOP]), Some((100, 696, 1000, 600)));
+    }
+
+    #[test]
+    fn a_window_taller_than_the_screen_shrinks_even_with_its_buttons_showing() {
+        // Title bar at the top, but the bottom 32 px behind the taskbar.
+        assert_eq!(on_screen_spot((100, 0, 1000, 760), &[LAPTOP]), Some((100, 0, 1000, 728)));
     }
 
     #[test]
