@@ -12,6 +12,8 @@ lattice-core = { path = "../../../../crates/core" }
 leptos_router.workspace = true
 serde_json.workspace = true
 js-sys.workspace = true
+web-sys.workspace = true
+wasm-bindgen.workspace = true
 futures.workspace = true
 serde.workspace = true
 lattice-ui-kit = { path = "../kit" }

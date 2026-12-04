@@ -1,13 +1,15 @@
 //! `/hampers/H128/image`: the hamper's picture in the studio (port of
 //! `hampers/[code]/image/*`). Saving stores the design and the PNG drawn
-//! from it, which becomes the hamper's image.
+//! from it, which becomes the hamper's image. A photo can also be uploaded
+//! as the image straight from the hamper's page.
 
 use super::hamper_href;
 use crate::data::use_catalog;
 use crate::db::{self, PHOTOS, Q, me};
-use crate::studio::{PickerProduct, SaveFn, Studio, StudioConfig};
+use crate::photos;
+use crate::studio::{PickerProduct, SaveFn, Studio, StudioConfig, load_image, uuid};
 use futures::FutureExt;
-use lattice_core::canvas::{Canvas, parse_canvas};
+use lattice_core::canvas::{Base, Canvas, Fit, Image, Layer, Shape, empty_canvas, parse_canvas};
 use lattice_core::records::Hamper;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
@@ -56,10 +58,91 @@ async fn save_hamper_canvas(id: String, code: String, canvas: Canvas, png: Optio
     Ok(())
 }
 
+/// A photo chosen on the hamper's page becomes its image as it is (resized
+/// if it is a large camera photo). Any old design goes, so the studio starts
+/// from the photo rather than drawing the old design over it.
+async fn upload_hamper_photo(id: String, code: String, file: web_sys::File) -> Result<String, String> {
+    if !file.type_().starts_with("image/") {
+        return Err("That file is not an image.".into());
+    }
+    let (bytes, mime, ext) = photos::optimize(&file).await.map_err(|e| e.to_string())?;
+    let path = format!("hampers/{id}/photo-{}.{ext}", js_sys::Date::now() as u64);
+    let url = db::upload(PHOTOS, &path, &bytes, &mime, true).await.map_err(|e| format!("Upload failed: {e}"))?;
+    let updated =
+        Q::from("hampers").eq("id", &id).update(&json!({ "image_url": url, "canvas": null }), Some("id")).await;
+    if !updated.as_ref().is_ok_and(|v| v.as_array().is_some_and(|a| !a.is_empty())) {
+        let _ = db::remove_files(&[path]).await;
+        return Err(updated
+            .err()
+            .map_or_else(|| "You don't have permission to edit this hamper.".into(), |e| e.to_string()));
+    }
+    db::cache_drop(&["hampers", "dashboard", &format!("hamper:{code}"), "quote_options"]).await;
+    Ok(url)
+}
+
+/// The empty picture box on a hamper's page: click to upload a photo.
+#[component]
+pub fn UploadHamperPhoto(id: String, code: String, on_done: impl Fn(String) + Copy + 'static) -> impl IntoView {
+    let busy = RwSignal::new(false);
+    let error = RwSignal::new(None::<String>);
+    let (id, code) = (StoredValue::new(id), StoredValue::new(code));
+    let picked = move |e: leptos::ev::Event| {
+        use wasm_bindgen::JsCast;
+        let input = e.target().and_then(|t| t.dyn_into::<web_sys::HtmlInputElement>().ok());
+        let Some(file) = input.as_ref().and_then(|i| i.files()).and_then(|f| f.get(0)) else { return };
+        if let Some(i) = input {
+            i.set_value("");
+        }
+        busy.set(true);
+        error.set(None);
+        spawn_local(async move {
+            let res = upload_hamper_photo(id.get_value(), code.get_value(), file).await;
+            busy.set(false);
+            match res {
+                Ok(url) => on_done(url),
+                Err(e) => error.set(Some(e)),
+            }
+        });
+    };
+    view! {
+        <div class="w-32 shrink-0">
+            <label
+                title="Upload a photo of this hamper"
+                class="flex h-32 w-32 cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 text-center text-xs font-medium text-(--color-muted) hover:border-(--color-brand) hover:text-(--color-brand)"
+                class=("pointer-events-none", busy)
+                class=("opacity-60", busy)
+            >
+                <svg aria-hidden="true" viewBox="0 0 24 24" class="h-6 w-6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                    <path d="M12 16V4m0 0l-4 4m4-4l4 4M4 16v4h16v-4" />
+                </svg>
+                {move || if busy.get() { "Uploading…" } else { "Upload photo" }}
+                <input type="file" accept="image/*" class="sr-only" disabled=busy on:change=picked />
+            </label>
+            {move || error.get().map(|e| view! { <p role="alert" class="mt-1 text-xs text-red-700">{e}</p> })}
+        </div>
+    }
+}
+
+/// The studio's starting page for a hamper with an uploaded photo but no
+/// design yet: the photo, all of it, centred on a blank page.
+async fn canvas_from_photo(url: &str) -> Canvas {
+    let mut c = empty_canvas();
+    let Ok(img) = load_image(url).await else { return c };
+    let (nw, nh) = (f64::from(img.natural_width()).max(1.0), f64::from(img.natural_height()).max(1.0));
+    let k = (c.width / nw).min(c.height / nh);
+    let (w, h) = (nw * k, nh * k);
+    c.layers.push(Layer {
+        base: Base { name: Some("Photo".into()), ..Base::at(uuid(), (c.width - w) / 2.0, (c.height - h) / 2.0) },
+        shape: Shape::Image(Image { product_id: None, url: url.into(), width: w, height: h, fit: Fit::Stretch }),
+    });
+    c
+}
+
 #[derive(Clone)]
 struct Loaded {
     hamper: Hamper,
     product_ids: Vec<String>,
+    initial: Canvas,
 }
 
 #[component]
@@ -101,7 +184,12 @@ pub fn HamperImage() -> impl IntoView {
                         product_ids.push(p);
                     }
                 }
-                Ok(Loaded { hamper, product_ids })
+                let initial = match (&hamper.canvas, &hamper.image_url) {
+                    (Some(c), _) => parse_canvas(c),
+                    (None, Some(url)) => canvas_from_photo(url).await,
+                    (None, None) => empty_canvas(),
+                };
+                Ok(Loaded { hamper, product_ids, initial })
             }
             .await;
             loaded.set(Some(res));
@@ -123,7 +211,7 @@ pub fn HamperImage() -> impl IntoView {
             subtitle: h.code.clone(),
             back_href: format!("{}/edit", hamper_href(&h.code)),
             download_name: h.code.clone(),
-            initial: h.canvas.as_ref().map_or_else(lattice_core::canvas::empty_canvas, parse_canvas),
+            initial: l.initial,
             products: products
                 .into_iter()
                 .map(|p| PickerProduct { id: p.id, code: p.code, name: p.name, image_url: p.image_url })

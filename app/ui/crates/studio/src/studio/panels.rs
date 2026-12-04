@@ -499,7 +499,8 @@ fn layer_tools(ed: Ed, id: String) -> impl IntoView {
                     <ToolButton title="Fit the photo inside its frame" active=contain on_click=move || tweak("fit", Box::new(move |l| if let Shape::Image(i) = &mut l.shape { i.fit = if i.fit == Fit::Contain { Fit::Stretch } else { Fit::Contain } }))>"Fit inside"</ToolButton>
                     <ToolButton title="Flip horizontally" on_click=move || ed.flip(&idv.get_value(), true)>"⇋"</ToolButton>
                     <ToolButton title="Flip vertically" on_click=move || ed.flip(&idv.get_value(), false)>"⇵"</ToolButton>
-                    <ToolButton title="Fit to page" on_click=move || ed.fit_to_page(&idv.get_value())>"Fit to page"</ToolButton>
+                    <ToolButton title="Resize so the whole image fits the page" on_click=move || ed.fit_to_page(&idv.get_value(), false)>"Fit to page"</ToolButton>
+                    <ToolButton title="Resize to cover the whole page (the edges may be cropped)" on_click=move || ed.fit_to_page(&idv.get_value(), true)>"Fill page"</ToolButton>
                     <super::magic::MagicTools ed=ed id=idv.get_value() />
                     {product.then(|| view! {
                         <span class="ml-2 text-[11px] text-(--st-muted)">"Tolerance"</span>

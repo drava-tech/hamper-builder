@@ -3284,6 +3284,8 @@ dependencies = [
  "leptos_router",
  "serde",
  "serde_json",
+ "wasm-bindgen",
+ "web-sys",
 ]
 
 [[package]]

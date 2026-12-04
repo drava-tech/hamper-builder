@@ -27,7 +27,6 @@ use leptos_router::components::A;
 use leptos_router::hooks::use_navigate;
 use std::collections::BTreeMap;
 use wasm_bindgen::JsCast;
-use wasm_bindgen::prelude::*;
 
 #[component]
 pub fn Tabs(master: bool) -> impl IntoView {
@@ -112,97 +111,27 @@ pub fn CalculatorView(calc: Calc) -> impl IntoView {
     let navigate = StoredValue::new_local(use_navigate());
     let initial = StoredValue::new(calc.snapshot());
     let dirty = Memo::new(move |_| calc.snapshot() != initial.get_value());
-    // Some(None): going back; Some(Some(path)): following a link.
-    let leaving = RwSignal::new(None::<Option<String>>);
     let fallback = calc
         .initial
         .with_value(|c| c.as_ref().map_or_else(|| "/products".to_string(), |c| product_href(&c.product.code)));
-
-    let go = StoredValue::new_local(move |to: Option<String>| {
-        navigate.with_value(|nav| match to {
-            Some(path) => nav(&path, Default::default()),
-            None => {
-                let h = window().history().ok();
-                if h.as_ref().and_then(|h| h.length().ok()).unwrap_or(0) > 1 {
-                    if let Some(h) = h {
-                        let _ = h.back();
-                    }
-                } else {
-                    nav(&fallback, Default::default());
-                }
-            }
-        });
-    });
-
-    // Leaving with unsaved changes asks first: every in-app link, caught
-    // before the router's own handler runs.
-    let listener = Closure::<dyn FnMut(web_sys::MouseEvent)>::new(move |e: web_sys::MouseEvent| {
-        if !dirty.get_untracked() || e.button() != 0 || e.meta_key() || e.ctrl_key() || e.shift_key() || e.alt_key() {
-            return;
-        }
-        let anchor = e
-            .target()
-            .and_then(|t| t.dyn_into::<web_sys::Element>().ok())
-            .and_then(|el| el.closest("a[href]").ok().flatten());
-        let Some(a) = anchor.and_then(|a| a.dyn_into::<web_sys::HtmlAnchorElement>().ok()) else { return };
-        if !a.target().is_empty() || a.has_attribute("download") {
-            return;
-        }
-        let here = window().location();
-        if a.origin() != here.origin().unwrap_or_default() || a.pathname() == here.pathname().unwrap_or_default() {
-            return;
-        }
-        e.prevent_default();
-        e.stop_propagation();
-        leaving.set(Some(Some(format!("{}{}{}", a.pathname(), a.search(), a.hash()))));
-    });
-    let _ = document().add_event_listener_with_callback_and_bool("click", listener.as_ref().unchecked_ref(), true);
-    let listener = StoredValue::new_local(listener);
-    on_cleanup(move || {
-        listener.with_value(|l| {
-            let _ = document().remove_event_listener_with_callback_and_bool("click", l.as_ref().unchecked_ref(), true);
-        });
-    });
-
-    // A shortcut changing screen (shortcuts.rs): ask first, like a link.
-    // Forward is held until the changes are saved.
-    crate::leave::guard(move |to| {
-        if !dirty.get_untracked() {
-            return true;
-        }
-        match to {
-            crate::leave::LeaveTo::Back => leaving.set(Some(None)),
-            crate::leave::LeaveTo::Path(p) => leaving.set(Some(Some(p.clone()))),
-            crate::leave::LeaveTo::Forward => {}
-        }
-        false
-    });
+    let unsaved = crate::leave::hold_unsaved(dirty.into(), fallback);
 
     let save_now = move || start_save(calc, navigate);
 
     view! {
         <div class="space-y-6">
-            {calc.editing.then(|| view! {
-                <button
-                    type="button"
-                    on:click=move |_| if dirty.get_untracked() { leaving.set(Some(None)) } else { go.with_value(|g| g(None)) }
-                    class="-mb-3 inline-flex items-center gap-1 text-sm font-medium text-(--color-muted) hover:text-(--color-brand)"
-                >
-                    <span aria-hidden="true">"←"</span>
-                    " Back"
-                </button>
-            })}
-            {move || leaving.get().map(|to| view! {
-                <LeaveDialog
-                    calc=calc
+            {calc.editing.then(|| view! { <div class="-mb-3"><crate::leave::BackButton unsaved=unsaved /></div> })}
+            {move || unsaved.leaving.get().map(|to| view! {
+                <crate::leave::LeaveDialog
+                    what="This product"
+                    busy=calc.busy
+                    error=calc.error
                     on_save=move || save_now()
                     on_discard=move || {
-                        leaving.set(None);
                         initial.set_value(calc.snapshot());
-                        let to = to.clone();
-                        go.with_value(|g| g(to));
+                        unsaved.go(to.clone());
                     }
-                    on_cancel=move || leaving.set(None)
+                    on_cancel=move || unsaved.leaving.set(None)
                 />
             })}
             <DetailsCard calc=calc />
@@ -1592,30 +1521,6 @@ where
                 <button type="button" class="btn-primary" disabled=move || calc.busy.get() on:click=move |_| commit(calc, picked.get_untracked(), nav_box(navigate))>
                     {move || if calc.busy.get() { "Saving…".to_string() } else if picked.with(Vec::is_empty) { "Save this colour only".to_string() } else { format!("Save {} colours", picked.with(Vec::len) + 1) }}
                 </button>
-            </div>
-        </dialog>
-    }
-}
-
-#[component]
-fn LeaveDialog(
-    calc: Calc,
-    on_save: impl Fn() + 'static,
-    on_discard: impl Fn() + 'static,
-    on_cancel: impl Fn() + Copy + 'static,
-) -> impl IntoView {
-    let dialog = NodeRef::<html::Dialog>::new();
-    show_on_mount(dialog);
-    view! {
-        <dialog node_ref=dialog on:close=move |_| on_cancel() aria-labelledby="leave-title"
-            class="m-auto w-[min(92vw,26rem)] rounded-xl bg-white p-5 shadow-2xl backdrop:bg-black/50">
-            <h2 id="leave-title" class="text-base font-semibold">"Save changes?"</h2>
-            <p class="mt-2 text-sm text-(--color-muted)">"This product has changes that haven't been saved."</p>
-            {move || calc.error.get().map(|e| view! { <p role="alert" class="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-700">{e}</p> })}
-            <div class="mt-5 flex justify-end gap-2">
-                <button type="button" class="btn-secondary" disabled=move || calc.busy.get() on:click=move |_| if let Some(d) = dialog.get() { d.close() }>"Cancel"</button>
-                <button type="button" class="btn-secondary" disabled=move || calc.busy.get() on:click=move |_| on_discard()>"Don't save"</button>
-                <button type="button" class="btn-primary" disabled=move || calc.busy.get() on:click=move |_| on_save()>{move || if calc.busy.get() { "Saving…" } else { "Save" }}</button>
             </div>
         </dialog>
     }

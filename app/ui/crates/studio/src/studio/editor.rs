@@ -386,14 +386,20 @@ impl Ed {
             None,
         );
     }
-    /// Scales a layer down to fit the page (never up) and centres it.
-    pub fn fit_to_page(&self, id: &str) {
+    /// Resizes a layer, larger or smaller, and centres it on the page: all of
+    /// it inside the page, or with `fill` covering the page (edges cropped).
+    pub fn fit_to_page(&self, id: &str, fill: bool) {
         let Some((l, w, h)) = self
             .with_canvas_untracked(|c| c.layers.iter().find(|l| l.id() == id).cloned().map(|l| (l, c.width, c.height)))
         else {
             return;
         };
-        let k = arrange::fit_scale(client_rect(&l), w, h, 0.9);
+        let b = client_rect(&l);
+        if b.width <= 0.0 || b.height <= 0.0 {
+            return;
+        }
+        let (kx, ky) = (w / b.width, h / b.height);
+        let k = if fill { kx.max(ky) } else { kx.min(ky) };
         let mut next = l.clone();
         next.base.scale_x *= k;
         next.base.scale_y *= k;

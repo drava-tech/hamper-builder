@@ -132,6 +132,15 @@ struct Fields {
 }
 
 impl Fields {
+    /// What saving would keep, to tell whether anything changed: blank lines
+    /// are dropped on save, and a line's key is only for the list.
+    fn snapshot(self, lines: RwSignal<Vec<Line>>) -> (String, String, String, String, Vec<Line>) {
+        let kept = lines.with(|ls| {
+            ls.iter().filter(|l| !l.product_name.trim().is_empty()).map(|l| Line { key: 0, ..l.clone() }).collect()
+        });
+        (self.name.get(), self.collection.get(), self.status.get(), self.notes.get(), kept)
+    }
+
     fn new(h: Option<&HamperSummary>) -> Self {
         Self {
             name: RwSignal::new(h.map(|h| h.name.clone()).unwrap_or_default()),
@@ -188,15 +197,16 @@ pub fn EditHamper() -> impl IntoView {
                     {move || first.get_untracked().map(|p| {
                         let h = p.hamper.clone();
                         view! {
-                            <PageHeader title=h.name.clone() subtitle=h.code.clone()>
-                                <span class="badge">{h.status.clone()}</span>
-                            </PageHeader>
-                            {duplicated().map(|from| view! {
-                                <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">
-                                    {format!("Copied from {from}. Adjust it and save.")}
-                                </p>
-                            })}
-                            <Builder hamper=Some(p) />
+                            <Builder hamper=Some(p)>
+                                <PageHeader title=h.name.clone() subtitle=h.code.clone()>
+                                    <span class="badge">{h.status.clone()}</span>
+                                </PageHeader>
+                                {duplicated().map(|from| view! {
+                                    <p class="mb-4 rounded-md border border-green-200 bg-green-50 px-3 py-2 text-sm text-green-900">
+                                        {format!("Copied from {from}. Adjust it and save.")}
+                                    </p>
+                                })}
+                            </Builder>
                         }
                     })}
                 </Show>
@@ -206,7 +216,8 @@ pub fn EditHamper() -> impl IntoView {
 }
 
 #[component]
-fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
+/// `children`: the page's title, shown under Back (a saved hamper's only).
+fn Builder(hamper: Option<HamperPage>, #[prop(optional)] children: Option<Children>) -> impl IntoView {
     let can_edit = me().role.can_manage();
     let catalog = use_catalog();
     let categories = use_categories();
@@ -221,6 +232,12 @@ fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
     let lines = RwSignal::new(if first_lines.is_empty() { vec![Line::blank()] } else { first_lines });
     let error = RwSignal::new(None::<String>);
     let busy = RwSignal::new(None::<&'static str>);
+
+    // Leaving with unsaved changes asks first (Back, any link, the back shortcut).
+    let initial = StoredValue::new(untrack(|| fields.snapshot(lines)));
+    let dirty = Memo::new(move |_| initial.with_value(|i| *i != fields.snapshot(lines)));
+    let back_to = saved.with_value(|h| h.as_ref().map_or_else(|| "/hampers".to_string(), |h| hamper_href(&h.code)));
+    let unsaved = crate::leave::hold_unsaved(dirty.into(), back_to.clone());
 
     // categoryCountsAsItem(): anything not listed in Settings counts.
     let counts = Memo::new(move |_| {
@@ -252,7 +269,8 @@ fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
     });
     let filled = move || lines.with(|ls| ls.iter().filter(|l| !l.product_name.is_empty()).count());
 
-    let save = move || {
+    // `then`: where to go once saved, when saving was asked on the way out.
+    let save = move |then: Option<crate::leave::Leaving>| {
         error.set(None);
         let (name, status) =
             (fields.name.get_untracked().trim().to_string(), fields.status.get_untracked().trim().to_string());
@@ -326,9 +344,15 @@ fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
                     let mut stale = vec!["hampers".to_string(), "dashboard".into(), format!("hamper:{code}")];
                     stale.extend(old_code.map(|c| format!("hamper:{c}")));
                     db::cache_drop(&stale.iter().map(String::as_str).collect::<Vec<_>>()).await;
-                    // Saving is the end of the job: back to the list as it was left.
-                    crate::list_position::mark_restore("hampers");
-                    go(crate::list_position::after_save("hampers", false));
+                    initial.set_value(untrack(|| fields.snapshot(lines)));
+                    match then {
+                        Some(to) => unsaved.go(to),
+                        // Saving is the end of the job: back to the list as it was left.
+                        None => {
+                            crate::list_position::mark_restore("hampers");
+                            go(crate::list_position::after_save("hampers", false));
+                        }
+                    }
                 }
                 Err(e) => {
                     busy.set(None);
@@ -399,12 +423,30 @@ fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
         }
         list
     };
-    let cancel = saved.with_value(|h| h.as_ref().map_or_else(|| "/hampers".to_string(), |h| hamper_href(&h.code)));
+    let cancel = back_to;
     let existing = saved.get_value();
     let disabled = !can_edit;
 
     view! {
+        {existing.is_some().then(|| view! { <div class="mb-3"><crate::leave::BackButton unsaved=unsaved /></div> })}
+        {children.map(|c| c())}
         <div class="space-y-4">
+            {move || unsaved.leaving.get().map(|to| {
+                let after = to.clone();
+                view! {
+                    <crate::leave::LeaveDialog
+                        what="This hamper"
+                        busy=Signal::derive(move || busy.get().is_some())
+                        error=error
+                        on_save=move || save(Some(after.clone()))
+                        on_discard=move || {
+                            initial.set_value(untrack(|| fields.snapshot(lines)));
+                            unsaved.go(to.clone());
+                        }
+                        on_cancel=move || unsaved.leaving.set(None)
+                    />
+                }
+            })}
             <section class="card p-4">
                 <div class="grid gap-4 md:grid-cols-3">
                     <div class="md:col-span-2">
@@ -476,7 +518,7 @@ fn Builder(hamper: Option<HamperPage>) -> impl IntoView {
 
             {can_edit.then(|| view! {
                 <div class="flex flex-wrap items-center gap-2">
-                    <button type="button" class="btn-primary" disabled=move || busy.get().is_some() on:click=move |_| save()>
+                    <button type="button" class="btn-primary" disabled=move || busy.get().is_some() on:click=move |_| save(None)>
                         {move || match busy.get() {
                             Some("save") => "Saving…",
                             _ if saved.with_value(Option::is_some) => "Save changes",

@@ -6,10 +6,11 @@ mod image;
 
 use crate::components::PageHeader;
 use crate::data::use_settings;
-use crate::db::{Q, live, live_with, me};
+use crate::db::{Live, Q, live, live_with, me};
 use crate::kit::{FallbackImg, ImagePreview, ListMenu, ROW_TINT, RowNumber, Selection, SelectionCount};
 pub use builder::{EditHamper, NewHamper};
 pub use image::HamperImage;
+use image::UploadHamperPhoto;
 use lattice_core::Decimal;
 use lattice_core::api::ApiError;
 use lattice_core::images::thumb_url;
@@ -268,7 +269,7 @@ pub fn HamperView() -> impl IntoView {
                 {move || match (page.data.get(), page.error.get()) {
                     (None, Some(e)) => view! { <div class="card p-6 text-sm text-red-800">{e.to_string()}</div> }.into_any(),
                     (None, None) => view! { <div class="card h-64 animate-pulse bg-white/60"></div> }.into_any(),
-                    (Some(p), _) => view! { <HamperPageView page=p manage=manage /> }.into_any(),
+                    (Some(p), _) => view! { <HamperPageView page=p live=page manage=manage /> }.into_any(),
                 }}
             }
         }}
@@ -276,7 +277,7 @@ pub fn HamperView() -> impl IntoView {
 }
 
 #[component]
-fn HamperPageView(page: HamperPage, manage: bool) -> impl IntoView {
+fn HamperPageView(page: HamperPage, live: Live<HamperPage>, manage: bool) -> impl IntoView {
     let h = page.hamper;
     let fields = [
         ("Hamper code", h.code.clone()),
@@ -306,9 +307,16 @@ fn HamperPageView(page: HamperPage, manage: bool) -> impl IntoView {
         </PageHeader>
         <div class="space-y-6">
             <div class="card flex flex-wrap gap-5 p-5">
-                {h.image_url.clone().map(|url| view! {
-                    <ImagePreview src=url alt=format!("{} image", h.name) class="h-32 w-32 shrink-0 rounded-lg border border-slate-200 bg-slate-100" />
-                })}
+                {match h.image_url.clone() {
+                    Some(url) => Some(view! {
+                        <ImagePreview src=url alt=format!("{} image", h.name) class="h-32 w-32 shrink-0 rounded-lg border border-slate-200 bg-slate-100" />
+                    }.into_any()),
+                    None if manage => Some(view! {
+                        <UploadHamperPhoto id=h.id.clone() code=h.code.clone()
+                            on_done=move |url| live.patch(|p| p.hamper.image_url = Some(url)) />
+                    }.into_any()),
+                    None => None,
+                }}
                 <div class="grid flex-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
                     {fields.into_iter().map(|(label, value)| view! {
                         <div><div class="label">{label}</div><div class="mt-1 text-sm text-(--color-ink)">{value}</div></div>
