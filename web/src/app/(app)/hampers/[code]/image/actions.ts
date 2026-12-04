@@ -97,6 +97,40 @@ export async function saveHamperCanvas(hamperId: string, formData: FormData): Pr
   }
 }
 
+/**
+ * A photo uploaded from the hamper's page (to a URL from uploadHamperBackground)
+ * becomes its image as it is. Any old design goes, so the designer starts from
+ * the photo rather than drawing the old design over it. Bind the hamper id.
+ */
+export async function setHamperPhoto(hamperId: string, url: string): Promise<ActionResult> {
+  try {
+    const supabase = await createClient();
+    const path = storagePathOf(url);
+    // Only a file this hamper's upload put in its own folder.
+    const ours =
+      !!hamperId && !!path?.startsWith(`hampers/${hamperId}/`) &&
+      supabase.storage.from(BUCKET).getPublicUrl(path).data.publicUrl === url;
+    if (!ours || !path) return { error: "That upload is not this hamper's. Please try again." };
+
+    // RLS turns a non-manager's update into zero rows rather than an error.
+    const { data: updated, error } = await supabase
+      .from("hampers")
+      .update({ image_url: url, canvas: null })
+      .eq("id", hamperId)
+      .select("code");
+    if (error || !updated?.length) {
+      await supabase.storage.from(BUCKET).remove([path]);
+      return { error: error ? describeError(error) : "You don't have permission to edit this hamper." };
+    }
+
+    revalidatePath("/hampers");
+    revalidatePath(`/hampers/${encodeURIComponent(String(updated[0].code))}`, "layout");
+    return { ok: true, url };
+  } catch (err: unknown) {
+    return { error: describeError(err) };
+  }
+}
+
 // ponytail: replaced backgrounds and removed uploads stay in storage; clean up on save if the bucket grows.
 /** Bind the hamper id. The browser then uploads the file to the returned URL. */
 export async function uploadHamperBackground(hamperId: string, ext: string): Promise<UploadTicket> {

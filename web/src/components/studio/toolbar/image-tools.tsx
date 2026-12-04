@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { FlipHorizontal2, FlipVertical2, Maximize2, Replace, Scissors } from "lucide-react";
+import { Expand, FlipHorizontal2, FlipVertical2, Maximize2, Replace, Scissors } from "lucide-react";
 import type { Layer } from "@/lib/hamper-canvas";
 import type { Editor } from "../editor";
 import { Divider, Popover, Slider, ToolButton, accentBtn, cx } from "../studio-ui";
@@ -65,8 +65,11 @@ export function ImageTools({ ed, l }: { ed: Editor; l: Extract<Layer, { kind: "i
           </div>
         )}
       </Popover>
-      <ToolButton title="Shrink to fit inside the page and centre it" onClick={() => ed.fitToPage(l.id)}>
+      <ToolButton title="Resize so the whole image fits the page, and centre it" onClick={() => ed.fitToPage(l.id)}>
         <Maximize2 className={icon} /> Fit to page
+      </ToolButton>
+      <ToolButton title="Resize to cover the whole page (the edges may be cropped)" onClick={() => ed.fitToPage(l.id, true)}>
+        <Expand className={icon} /> Fill page
       </ToolButton>
       <Divider />
     </>

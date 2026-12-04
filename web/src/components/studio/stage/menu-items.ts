@@ -71,6 +71,7 @@ export function menuItems({
       ? ([
           ["Swap image", "", () => ed.startSwap(selected.id)],
           ["Fit to page", "", () => ed.fitToPage(selected.id)],
+          ["Fill page", "", () => ed.fitToPage(selected.id, true)],
         ] as MenuItem[])
       : []),
     ...(multi

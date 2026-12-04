@@ -5,7 +5,8 @@ import {
   emptyCanvas,
   fillCss,
   fillProps,
-  fitScale,
+  pageScale,
+  photoCanvas,
   layerLabel,
   moveLayer,
   record,
@@ -101,7 +102,7 @@ test("reorderLayer puts the layer at the target index from either direction", ()
   assert.equal(reorderLayer(abc, "b", 1), abc);
 });
 
-test("alignToPage and fitScale", () => {
+test("alignToPage and pageScale", () => {
   const page = { width: 1000, height: 800 };
   const box = { x: 100, y: 100, width: 200, height: 100 };
   assert.deepEqual(alignToPage(box, page, "left"), { dx: -100, dy: 0 });
@@ -109,8 +110,11 @@ test("alignToPage and fitScale", () => {
   assert.deepEqual(alignToPage(box, page, "right"), { dx: 700, dy: 0 });
   assert.deepEqual(alignToPage(box, page, "middle"), { dx: 0, dy: 250 });
   assert.deepEqual(alignToPage(box, page, "bottom"), { dx: 0, dy: 600 });
-  assert.equal(fitScale({ x: 0, y: 0, width: 2000, height: 400 }, page, 1), 0.5);
-  assert.equal(fitScale(box, page), 1);
+  // Fit: the whole box inside, larger or smaller. Fill: the page covered.
+  assert.equal(pageScale({ x: 0, y: 0, width: 2000, height: 400 }, page), 0.5);
+  assert.equal(pageScale(box, page), 5);
+  assert.equal(pageScale(box, page, true), 8);
+  assert.equal(pageScale({ x: 0, y: 0, width: 0, height: 10 }, page), 1);
 });
 
 test("old saved designs get the new layer defaults", () => {
@@ -130,4 +134,13 @@ test("old saved designs get the new layer defaults", () => {
   assert.equal(t.kind === "text" && t.lineHeight, 1);
   assert.equal(layerLabel(t), "Hi");
   assert.equal(fillCss({ type: "linear", from: "#000000", to: "#ffffff", angle: 0 }), "linear-gradient(90deg, #000000, #ffffff)");
+});
+
+test("photoCanvas puts the whole photo, centred, on a blank page", () => {
+  const c = photoCanvas("https://x/p.jpg", 2000, 1000);
+  const [l] = c.layers;
+  assert.equal(c.layers.length, 1);
+  assert.ok(l.kind === "image");
+  assert.deepEqual([l.x, l.y, l.width, l.height], [0, 270, 1080, 540]);
+  assert.equal(l.url, "https://x/p.jpg");
 });

@@ -42,7 +42,14 @@ export default async function EditHamperPage({
   const duplicatedFrom = flags.duplicated;
 
   return (
-    <>
+    <HamperBuilder
+      hamper={hamper}
+      items={items ?? []}
+      products={catalog.products}
+      categories={catalog.categories}
+      settings={catalog.settings}
+      canEdit
+    >
       <PageHeader title={hamper.name} subtitle={hamper.code}>
         <span className="badge">{hamper.status}</span>
       </PageHeader>
@@ -52,15 +59,6 @@ export default async function EditHamperPage({
           Copied from {duplicatedFrom}. Adjust it and save.
         </p>
       )}
-
-      <HamperBuilder
-        hamper={hamper}
-        items={items ?? []}
-        products={catalog.products}
-        categories={catalog.categories}
-        settings={catalog.settings}
-        canEdit
-      />
-    </>
+    </HamperBuilder>
   );
 }

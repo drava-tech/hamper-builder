@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 import type Konva from "konva";
-import { alignBoxes, alignToPage, distributeBoxes, fitScale, type Box } from "@/lib/hamper-canvas";
+import { alignBoxes, alignToPage, distributeBoxes, pageScale, type Box } from "@/lib/hamper-canvas";
 import type { Editor } from "../editor";
 import type { CanvasDoc } from "./use-canvas-doc";
 
@@ -63,11 +63,11 @@ export function useArrange(
     });
   };
 
-  const fitToPage: Editor["fitToPage"] = (id) => {
+  const fitToPage: Editor["fitToPage"] = (id, fill = false) => {
     const l = canvas.layers.find((x) => x.id === id);
     const box = measure(id);
     if (!l || !box) return;
-    const k = fitScale(box, canvas);
+    const k = pageScale(box, canvas, fill);
     const scaled = { scaleX: l.scaleX * k, scaleY: l.scaleY * k };
     const after = measure(id, scaled);
     if (!after) return;

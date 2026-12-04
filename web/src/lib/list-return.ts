@@ -11,3 +11,9 @@ export function listReturn(kind: "products" | "hampers", value: unknown, deleted
   const qs = params.toString();
   return `/${kind}${qs ? `?${qs}` : ""}`;
 }
+
+/** A path in this app to send a save on to ("/quotes?x=1"), never another site. */
+export function isAppPath(value: string): boolean {
+  if (!value.startsWith("/") || value.startsWith("//") || value.startsWith("/\\")) return false;
+  return new URL(value, "http://x").origin === "http://x";
+}

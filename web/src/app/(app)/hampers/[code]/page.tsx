@@ -7,6 +7,7 @@ import { round2 } from "@/lib/pricing";
 import type { HamperSummary } from "@/lib/types";
 import { HamperLines, type PreviewItem } from "./_view/hamper-lines";
 import { HamperTotals } from "./_view/hamper-totals";
+import { UploadHamperPhoto } from "./_view/upload-photo";
 import { BackToList } from "@/components/list-select/list-position";
 
 /** A saved hamper, read-only, laid out like a product's page; Edit opens the builder. */
@@ -50,13 +51,15 @@ export default async function HamperPage({ params }: { params: Promise<{ code: s
 
       <div className="space-y-6">
         <div className="card flex flex-wrap gap-5 p-5">
-          {hamper.image_url && (
+          {hamper.image_url ? (
             <ImagePreview
               src={hamper.image_url}
               alt={`${hamper.name} image`}
               sizes="128px"
               className="h-32 w-32 shrink-0 rounded-lg border border-slate-200 bg-slate-100"
             />
+          ) : (
+            canManage(profile.role) && <UploadHamperPhoto hamperId={hamper.id} />
           )}
           <div className="grid flex-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {fields.map(([label, value]) => (

@@ -21,6 +21,35 @@ export const emptyCanvas = (): HamperCanvas => ({
   layers: [],
 });
 
+/**
+ * The designer's starting page for a hamper with an uploaded photo but no
+ * design yet: the photo (natural size `w`×`h`), all of it, centred on a blank page.
+ */
+export function photoCanvas(url: string, w: number, h: number): HamperCanvas {
+  const page = emptyCanvas();
+  const k = Math.min(page.width / Math.max(w, 1), page.height / Math.max(h, 1));
+  const [width, height] = [w * k, h * k];
+  const photo: Layer = {
+    id: crypto.randomUUID(),
+    name: "Photo",
+    visible: true,
+    locked: false,
+    x: (page.width - width) / 2,
+    y: (page.height - height) / 2,
+    rotation: 0,
+    scaleX: 1,
+    scaleY: 1,
+    opacity: 1,
+    kind: "image",
+    product_id: null,
+    url,
+    width,
+    height,
+    fit: "stretch",
+  };
+  return { ...page, layers: [photo] };
+}
+
 /** What the Layers panel calls a layer when it has not been renamed. */
 export function layerLabel(l: Layer): string {
   if (l.name) return l.name;

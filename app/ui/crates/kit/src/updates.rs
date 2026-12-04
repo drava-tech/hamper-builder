@@ -107,11 +107,13 @@ pub fn UpdateRow() -> impl IntoView {
     let u = expect_context::<Updates>();
     // Asked from the app at runtime, not compiled in: the release sets the
     // version in tauri.conf.json, and a new number must not force the screens
-    // to recompile.
+    // to recompile. A local build has no number there, so Tauri falls back to
+    // Cargo.toml's x.y.0; a release is always x.y.<run number>, never .0.
     let version = RwSignal::new(String::new());
     leptos::task::spawn_local(async move {
         if let Ok(v) = tauri::call::<String>("plugin:app|version").await {
-            version.set(format!("v{v}"));
+            let local = v.ends_with(".0");
+            version.set(if local { format!("v{v} (local build)") } else { format!("v{v}") });
         }
     });
     view! {

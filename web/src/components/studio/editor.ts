@@ -40,7 +40,8 @@ export type Editor = {
   align: (ids: string[], where: PageAlign) => void;
   distribute: (ids: string[], axis: "x" | "y") => void;
   flip: (id: string, axis: "x" | "y") => void;
-  fitToPage: (id: string) => void;
+  /** Resizes a layer, larger or smaller, centred: all of it inside the page, or with `fill` covering it. */
+  fitToPage: (id: string, fill?: boolean) => void;
   /** Adds a product image, or replaces the image being swapped. `at` is a page point. */
   placeImage: (product: PickerProduct, url: string, at?: { x: number; y: number }) => void;
   swapId: string | null;

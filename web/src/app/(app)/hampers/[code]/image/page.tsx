@@ -3,7 +3,7 @@ import { requireRole } from "@/lib/supabase/server";
 import { parseCanvas } from "@/lib/hamper-canvas-schema";
 import type { Hamper } from "@/lib/types";
 import { loadCatalog } from "../../data";
-import { CanvasEditor } from "@/components/studio/canvas-editor";
+import { CanvasEditorFromPhoto } from "@/components/studio/canvas-editor";
 import { saveHamperCanvas, uploadHamperBackground } from "./actions";
 
 export default async function HamperImagePage({
@@ -32,7 +32,9 @@ export default async function HamperImagePage({
   ]);
 
   return (
-    <CanvasEditor
+    <CanvasEditorFromPhoto
+      // An uploaded photo with no design yet: the designer starts from it.
+      photo={hamper.canvas ? null : hamper.image_url}
       title={hamper.name}
       subtitle={hamper.code}
       backHref={`/hampers/${encodeURIComponent(hamper.code)}/edit`}

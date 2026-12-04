@@ -109,9 +109,16 @@ export function alignToPage(box: Box, page: { width: number; height: number }, w
   }
 }
 
-/** Uniform scale factor that makes a box fit inside the page (never enlarges). */
-export const fitScale = (box: Box, page: { width: number; height: number }, margin = 0.9) =>
-  Math.min(1, (page.width * margin) / box.width, (page.height * margin) / box.height);
+/**
+ * Uniform scale factor, larger or smaller, that makes a box just fit inside
+ * the page, or with `fill` just cover it (the overflow is cropped).
+ */
+export function pageScale(box: Box, page: { width: number; height: number }, fill = false) {
+  if (box.width <= 0 || box.height <= 0) return 1;
+  const kx = page.width / box.width;
+  const ky = page.height / box.height;
+  return fill ? Math.max(kx, ky) : Math.min(kx, ky);
+}
 
 /* -------------------------------------------------------- multi-selection */
 

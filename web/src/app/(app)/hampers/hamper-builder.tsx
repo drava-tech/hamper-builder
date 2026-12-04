@@ -1,11 +1,12 @@
 "use client";
 
 import { Table, TableBody, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { useActionState, useMemo, useState } from "react";
+import { useActionState, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "@/components/link";
 import { saveHamper } from "./actions";
 import { HamperTools } from "./_builder/hamper-tools";
 import { ListReturnField, markRestore, useListHref } from "@/components/list-select/list-position";
+import { LeaveDialog, useLeaveGuard } from "@/components/leave-guard";
 import { priceHamper, num } from "@/lib/pricing";
 import type { Category, Hamper, HamperItem, Settings } from "@/lib/types";
 import { HamperInfo } from "./_builder/hamper-info";
@@ -31,6 +32,7 @@ export function HamperBuilder({
   categories,
   settings,
   canEdit,
+  children,
 }: {
   hamper?: Hamper;
   items?: HamperItem[];
@@ -38,6 +40,8 @@ export function HamperBuilder({
   categories: Category[];
   settings: Settings;
   canEdit: boolean;
+  /** The page's title, shown under "← Back". */
+  children?: ReactNode;
 }) {
   const [state, action, saving] = useActionState(saveHamper, {});
 
@@ -78,11 +82,49 @@ export function HamperBuilder({
 
   const listHref = useListHref("hampers");
   const filled = lines.filter((l) => l.product_name).length;
+  const payload = hamperPayload(f, lines, hamper);
+  const hamperHref = hamper ? `/hampers/${encodeURIComponent(hamper.code)}` : listHref;
+
+  // Leaving with unsaved changes asks first: "← Back", any link, the back shortcut.
+  const leave = useLeaveGuard(payload, hamperHref);
+  const form = useRef<HTMLFormElement>(null);
+  const leaveTo = useRef<HTMLInputElement>(null);
+  /** Save from the question, then go where leaving was headed (back is the hamper's page). */
+  function saveAndLeave() {
+    if (leaveTo.current) leaveTo.current.value = leave.to ?? hamperHref;
+    form.current?.requestSubmit();
+  }
 
   return (
     <>
-      <form action={action} onSubmit={() => markRestore("hampers")} className="space-y-4">
-        <input type="hidden" name="payload" value={hamperPayload(f, lines, hamper)} />
+      {hamper && (
+        <button
+          type="button"
+          onClick={leave.back}
+          className="mb-3 inline-flex items-center gap-1 text-sm font-medium text-(--color-muted) hover:text-(--color-brand)"
+        >
+          <span aria-hidden>←</span> Back
+        </button>
+      )}
+      {children}
+      {leave.asking && (
+        <LeaveDialog
+          what="This hamper"
+          isPending={saving}
+          error={state.error}
+          onSave={saveAndLeave}
+          onDiscard={leave.discard}
+          onCancel={leave.cancel}
+        />
+      )}
+      <form
+        ref={form}
+        action={action}
+        onSubmit={() => markRestore("hampers")}
+        className="space-y-4"
+      >
+        <input type="hidden" name="payload" value={payload} />
+        <input type="hidden" name="leave_to" ref={leaveTo} defaultValue="" />
         <ListReturnField kind="hampers" />
 
         <HamperInfo f={f} set={set} settings={settings} canEdit={canEdit} />
@@ -153,7 +195,7 @@ export function HamperBuilder({
             <button type="submit" className="btn-primary" disabled={saving}>
               {saving ? "Saving…" : hamper ? "Save changes" : "Create hamper"}
             </button>
-            <Link href={hamper ? `/hampers/${encodeURIComponent(hamper.code)}` : listHref} className="btn-secondary">
+            <Link href={hamperHref} className="btn-secondary">
               Cancel
             </Link>
           </div>

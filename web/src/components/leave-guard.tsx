@@ -5,8 +5,9 @@ import { useRouter } from "next/navigation";
 import { LEAVE_EVENT, type LeaveTo } from "@/components/unsaved-warning";
 
 /**
- * Leaving the calculator: straight away when nothing has changed since it
- * opened, otherwise Save / Don't save / Cancel first. Covers "← Back", every
+ * Leaving an edit screen (the cost calculator, the hamper builder): straight
+ * away when nothing has changed since it opened, otherwise Save / Don't save
+ * / Cancel first. Covers "← Back", every
  * in-app link (nav, tabs, other colours) and, via the browser's own prompt,
  * reload or closing the tab. `to: null` means back.
  */
@@ -54,6 +55,8 @@ export function useLeaveGuard(snapshot: string, fallback: string) {
 
   return {
     asking: !!asking,
+    /** Where leaving was headed while asking; null is back. */
+    to: asking?.to ?? null,
     back: () => (dirty ? setAsking({ to: null }) : go(null)),
     discard: () => {
       const to = asking?.to ?? null;
@@ -65,12 +68,15 @@ export function useLeaveGuard(snapshot: string, fallback: string) {
 }
 
 export function LeaveDialog({
+  what = "This product",
   isPending,
   error,
   onSave,
   onDiscard,
   onCancel,
 }: {
+  /** What has the changes: "This product", "This hamper". */
+  what?: string;
   isPending: boolean;
   error?: string;
   onSave: () => void;
@@ -90,7 +96,7 @@ export function LeaveDialog({
       <h2 id="leave-title" className="text-base font-semibold">
         Save changes?
       </h2>
-      <p className="mt-2 text-sm text-(--color-muted)">This product has changes that haven&apos;t been saved.</p>
+      <p className="mt-2 text-sm text-(--color-muted)">{what} has changes that haven&apos;t been saved.</p>
       {error && (
         <p role="alert" className="mt-3 rounded-lg border border-red-200 bg-red-50 p-2.5 text-sm text-red-700">
           {error}

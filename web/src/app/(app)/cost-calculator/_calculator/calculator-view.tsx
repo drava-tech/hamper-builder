@@ -13,7 +13,7 @@ import type {
 import { ApplyPriceDialog, type Sibling } from "./apply-price-dialog";
 import { CostSummary } from "./cost-summary";
 import { productHref } from "../../products/href";
-import { LeaveDialog, useLeaveGuard } from "./leave-guard";
+import { LeaveDialog, useLeaveGuard } from "@/components/leave-guard";
 import { BOUGHT_OUT, savedLines } from "./lines";
 import { ProductDetailsCard } from "./product-details-card";
 import { StageSection } from "./stage-section";

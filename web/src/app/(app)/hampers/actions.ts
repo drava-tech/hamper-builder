@@ -6,7 +6,7 @@ import { redirect } from "next/navigation";
 import { createClient, requireUser } from "@/lib/supabase/server";
 import { type ActionState, describeError } from "@/lib/forms";
 import { pushLinePrices } from "./push-prices";
-import { listReturn } from "@/lib/list-return";
+import { isAppPath, listReturn } from "@/lib/list-return";
 
 const nullableText = z.string().trim().nullable().optional();
 
@@ -74,6 +74,9 @@ export async function saveHamper(
   revalidatePath("/hampers");
   // "layout" covers both the preview and its /edit page.
   revalidatePath(`/hampers/${encodeURIComponent(String(code))}`, "layout");
+  // Saved on the way out ("Save changes?" when leaving): where it was headed.
+  const leaveTo = String(formData.get("leave_to") ?? "");
+  if (isAppPath(leaveTo)) redirect(leaveTo);
   // Saving is the end of the job, so it lands back on the list rather than
   // leaving you parked on the hamper you just finished: the list as it was
   // left, filters included.
